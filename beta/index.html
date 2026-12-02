@@ -160,6 +160,7 @@
 
 <!-- Boutons flottants -->
 <div id="fabR">
+  <button class="round" id="btnNorth" aria-label="Orientation de la carte" style="font-size:13px;font-weight:800;line-height:1.05">🧭<br>N</button>
   <button class="round" id="btnCenter" aria-label="Me centrer">◎</button>
   <button class="round" id="btnReport" aria-label="Signaler">⚠️</button>
 </div>
@@ -281,7 +282,7 @@
       ⚠️ Les routes viennent d'OpenStreetMap. Les hauteurs de ponts, limites de poids et limites de vitesse peuvent manquer ou être fausses.
       Regardez toujours les panneaux. C'est vous le chauffeur.<br><br>
       Vos signalements (police, accident…) restent seulement sur ce téléphone.<br><br>
-      Version 2.2 bêta · 10 nov. 2026
+      Version 2.3 bêta · 2 déc. 2026
     </div>
   </div>
 </div>
@@ -483,7 +484,7 @@
   let startMarker = null, endMarker = null;
 
   // Mouvement fluide du camion et de la caméra (60 images par seconde entre deux positions GPS)
-  const anim = { from:null, to:null, t0:0, dur:0, pos:null, hdg:0, hdgTarget:null, zoom:null, lastFix:0, still:false };
+  const anim = { from:null, to:null, t0:0, dur:0, pos:null, hdg:0, camHdg:0, hdgTarget:null, zoom:null, lastFix:0, still:false };
   function setTarget(p, hdg){
     const now = performance.now();
     anim.from = anim.pos || p; anim.to = p; anim.t0 = now;
@@ -494,6 +495,7 @@
   }
   const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
   function camPad(){ return { top: Math.round(window.innerHeight * 0.45), bottom: ($('navBottom').offsetHeight || 90) + 10, left: 0, right: 0 }; }
+  function camPadFlat(){ return { top: Math.round(window.innerHeight * 0.25), bottom: ($('navBottom').offsetHeight || 90) + 10, left: 0, right: 0 }; }
   function frame(now){
     if (anim.to && !anim.still) {
       const k = anim.dur ? Math.min(1, (now - anim.t0) / anim.dur) : 1;
@@ -507,7 +509,14 @@
         const z = mph > 50 ? 15.6 : mph > 30 ? 16.3 : 17;
         anim.zoom = anim.zoom == null ? z : anim.zoom + (z - anim.zoom) * 0.03;
         zooming = Math.abs(z - anim.zoom) > 0.01;
-        map.jumpTo({ center:[anim.pos[1], anim.pos[0]], bearing: anim.hdg, pitch: 50, zoom: anim.zoom, padding: camPad() });
+        if (northUp) {
+          // Carte fixe (nord en haut, comme une carte papier) : seul le camion tourne
+          map.jumpTo({ center:[anim.pos[1], anim.pos[0]], bearing: 0, pitch: 0, zoom: anim.zoom, padding: camPadFlat() });
+        } else {
+          // Carte qui suit la route : rotation lente, figée à basse vitesse (virages serrés, U-turn)
+          if ((mySpeed || 0) > 4) { const dc = angDiff(anim.camHdg, anim.hdg); anim.camHdg = (anim.camHdg + dc * 0.035 + 360) % 360; if (Math.abs(dc) > 0.3) turning = true; }
+          map.jumpTo({ center:[anim.pos[1], anim.pos[0]], bearing: anim.camHdg, pitch: 50, zoom: anim.zoom, padding: camPad() });
+        }
       }
       if (k >= 1 && !turning && !zooming) anim.still = true;
     }
@@ -573,6 +582,24 @@
     else map.easeTo({ center:[myPos[1], myPos[0]], zoom: Math.max(map.getZoom(), 16), bearing:0, pitch:0, padding:{top:0,bottom:0,left:0,right:0}, duration:600 });
   };
   map.on('dragstart', () => { if (nav) nav.follow = false; });
+
+  // ================= Orientation de la carte =================
+  // Par défaut : carte fixe, nord en haut (comme Google Maps / Plans en mode nord). Bouton 🧭 pour changer.
+  let northUp = store.get('northUp', true);
+  function applyNorth(){
+    const b = $('btnNorth');
+    b.innerHTML = northUp ? '🧭<br>N' : '🧭<br>▲';
+    b.style.background = northUp ? '' : '#1a73e8'; b.style.color = northUp ? '' : '#fff';
+    if (northUp) { map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); }
+    else { map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); }
+    anim.camHdg = anim.hdg; anim.still = false;
+    if (!nav || !nav.follow) map.easeTo({ bearing:0, pitch:0, duration:400 });
+  }
+  $('btnNorth').onclick = () => {
+    northUp = !northUp; store.set('northUp', northUp); applyNorth();
+    showAlert(northUp ? '🧭 Carte fixe : le nord reste en haut' : '🧭 La carte suit la direction du camion', 2500);
+  };
+  applyNorth();
 
   // ================= Réglages & camion =================
   const defTruck = { hFt:13, hIn:6, wFt:8, wIn:6, lFt:72, wt:80000, ax:'', hazmat:false, avoidTolls:false };
