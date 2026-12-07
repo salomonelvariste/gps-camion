@@ -109,6 +109,17 @@
   .badge { display:inline-block; font-size:12px; font-weight:800; padding:3px 7px; border-radius:7px; margin-right:4px; }
   .badge.peage { background:#ffe7b3; color:#7a4b00; }
   .badge.nopeage { background:#dff5ea; color:#17603a; }
+  .list .item .bad { color:#e0392b; font-weight:800; }
+  .routeCard .tags { display:flex; flex-direction:column; gap:5px; align-items:flex-end; flex:none; margin-left:8px; }
+  .routeCard .tag.court { background:#0a84c6; }
+  .routeCard .tag.rapide { background:#ff9f1c; }
+  .badge.interdit { background:#e0392b; color:#fff; }
+  .badge.ville { background:#ffe08a; color:#5a4100; }
+  .badge.papier { background:#e6e9ee; color:#1c2733; }
+  .badge.papier.plus { background:#fde2e2; color:#8a1c1c; }
+  .paperRow { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:14px; font-weight:700; color:var(--gris2); }
+  .paperRow input { width:110px; flex:none; font-size:17px; padding:9px 10px; }
+  .checkLink { color:var(--bleuF); font-weight:800; text-decoration:none; }
   #vTurns { background:#11161c; color:#fff; }
   #vTurns .sheetHead h2 { color:#fff; }
   .turn { display:flex; gap:14px; align-items:center; padding:12px 2px; border-bottom:1px solid #26303a; }
@@ -224,6 +235,7 @@
   <div class="grip"></div>
   <div class="sheetHead"><h2 id="prevTitle">Itinéraires camion</h2><button class="xbtn" id="prevClose">✕</button></div>
   <div id="prevDest" class="note" style="margin-top:0"></div>
+  <div class="paperRow"><span>📄 Miles sur le papier du load :</span><input type="number" id="paperMi" inputmode="numeric" placeholder="ex. 500"></div>
   <div id="routeList"></div>
   <div id="routeMsg"></div>
   <div id="poiInfo" class="note"></div>
@@ -666,15 +678,23 @@
     if (auto && (r.status === 404 || r.status === 400)) return geocode(q, false);   // pas d'auto-complétion : recherche normale
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(errText(j, r.status));
-    return (j.features || []).map(f => ({ lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0], label:f.properties.label, layer:f.properties.layer }));
+    return (j.features || []).map(f => ({ lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0], label:f.properties.label, layer:f.properties.layer,
+      zip:f.properties.postalcode, st:f.properties.region_a || f.properties.region, city:f.properties.locality || f.properties.localadmin, num:f.properties.housenumber }));
   }
   const layerIcon = l => ({ address:'🏠', venue:'🏢', street:'🛣️', locality:'🏙️', region:'🗺️', postalcode:'📮' }[l] || '📍');
+  // La liste se met à jour quand un autre service répond : on ignore un toucher juste après (sinon on touche la mauvaise ligne)
+  const drawnAt = {};
   function renderList(box, items, onPick){
     $(box).innerHTML = '';
+    drawnAt[box] = Date.now();
     items.forEach(it => {
       const d = document.createElement('div'); d.className = 'item';
-      d.innerHTML = '<div class="ic">' + (it.icon || layerIcon(it.layer)) + '</div><div>' + esc(it.label) + '</div>';
-      d.onclick = () => onPick(it);
+      const sub = [];
+      if (it.warn && it.warn.length) sub.push('<span class="bad">⚠️ ' + esc(it.warn.join(' · ')) + '</span>');
+      if (myPos && it.lat != null && !it.icon) sub.push('à ' + fmtDist(hav(myPos, [it.lat, it.lng])) + ' de vous');
+      d.innerHTML = '<div class="ic">' + (it.icon || layerIcon(it.layer)) + '</div><div style="flex:1"><div>' + esc(it.label) + '</div>' +
+                    (sub.length ? '<div class="sub">' + sub.join('<br>') + '</div>' : '') + '</div>';
+      d.onclick = () => { if (Date.now() - (drawnAt[box] || 0) < 500) return; onPick(it); };
       $(box).appendChild(d);
     });
   }
@@ -699,7 +719,8 @@
     const u = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&address=' + encodeURIComponent(cleanAddr(q));
     const d = await jsonp(u);
     const ms = (d && d.result && d.result.addressMatches) || [];
-    return ms.slice(0, 3).map(m => ({ lat:m.coordinates.y, lng:m.coordinates.x, label:m.matchedAddress, layer:'address', icon:'🎯', exact:true }));
+    return ms.slice(0, 3).map(m => ({ lat:m.coordinates.y, lng:m.coordinates.x, label:m.matchedAddress, layer:'address', icon:'🎯', exact:true,
+      zip:(m.addressComponents || {}).zip, st:(m.addressComponents || {}).state, city:(m.addressComponents || {}).city, num:houseNum(m.matchedAddress) }));
   }
   // ----- 3e service : Photon (OpenStreetMap), gratuit, sans clé — connaît beaucoup d'entrepôts et d'entreprises
   async function photon(q){
@@ -714,7 +735,8 @@
         const street = [pr.housenumber, pr.street].filter(Boolean).join(' ');
         const parts = [pr.name && pr.name !== street ? pr.name : null, street, pr.city || pr.town || pr.village || pr.county, [pr.state, pr.postcode].filter(Boolean).join(' ')].filter(Boolean);
         const layer = pr.housenumber ? 'address' : (pr.osm_key === 'place' ? 'locality' : (pr.name ? 'venue' : 'street'));
-        return { lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0], label: parts.join(', '), layer };
+        return { lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0], label: parts.join(', '), layer,
+                 zip:pr.postcode, st:pr.state, city:pr.city || pr.town || pr.village, num:pr.housenumber };
       });
     } finally { clearTimeout(t); }
   }
@@ -735,6 +757,53 @@
     } catch(e){}
     return it;
   }
+  // ----- Vérification de l'adresse : on compare ce que vous avez tapé (numéro, ville, État, code postal) avec chaque résultat
+  const STATES = {AL:'alabama',AK:'alaska',AZ:'arizona',AR:'arkansas',CA:'california',CO:'colorado',CT:'connecticut',DE:'delaware',DC:'district of columbia',FL:'florida',GA:'georgia',HI:'hawaii',ID:'idaho',IL:'illinois',IN:'indiana',IA:'iowa',KS:'kansas',KY:'kentucky',LA:'louisiana',ME:'maine',MD:'maryland',MA:'massachusetts',MI:'michigan',MN:'minnesota',MS:'mississippi',MO:'missouri',MT:'montana',NE:'nebraska',NV:'nevada',NH:'new hampshire',NJ:'new jersey',NM:'new mexico',NY:'new york',NC:'north carolina',ND:'north dakota',OH:'ohio',OK:'oklahoma',OR:'oregon',PA:'pennsylvania',RI:'rhode island',SC:'south carolina',SD:'south dakota',TN:'tennessee',TX:'texas',UT:'utah',VT:'vermont',VA:'virginia',WA:'washington',WV:'west virginia',WI:'wisconsin',WY:'wyoming'};
+  const STATE_NAMES = Object.keys(STATES).map(k => [k, STATES[k]]).sort((a, b) => b[1].length - a[1].length);
+  function stCode(s){
+    if (!s) return null; s = String(s).trim();
+    if (/^[A-Za-z]{2}$/.test(s)) return STATES[s.toUpperCase()] ? s.toUpperCase() : null;
+    const l = s.toLowerCase(); const f = STATE_NAMES.find(x => x[1] === l); return f ? f[0] : null;
+  }
+  const normCity = s => String(s || '').toLowerCase().replace(/\b(city|township|twp|borough|boro|town|village)\b/g, '').replace(/\bsaint\b/g, 'st').replace(/\bfort\b/g, 'ft').replace(/[^a-z]/g, '');
+  function parseTyped(q){
+    let s = cleanAddr(q).replace(/[\s,]*(usa|u\.s\.a\.?|united states)\s*$/i, '');
+    const out = { num: houseNum(s) };
+    const zips = Array.from(s.matchAll(/\b(\d{5})(?:-\d{4})?\b/g)).filter(m => !(m.index === 0 && out.num));
+    if (zips.length) { const z = zips[zips.length - 1]; out.zip = z[1]; s = s.slice(0, z.index) + s.slice(z.index + z[0].length); }
+    s = s.replace(/[\s,]+$/, '');
+    const low = s.toLowerCase();
+    const full = STATE_NAMES.find(x => low.endsWith(' ' + x[1]) || low.endsWith(',' + x[1]));
+    if (full && low.length > full[1].length + 4) { out.st = full[0]; s = s.slice(0, s.length - full[1].length); }
+    else {
+      const m = s.match(/[\s,]([A-Za-z]{2})$/);
+      if (m && STATES[m[1].toUpperCase()] && (s.indexOf(',') >= 0 || m[1].toUpperCase() !== 'CT')) { out.st = m[1].toUpperCase(); s = s.slice(0, s.length - 2); }
+    }
+    s = s.replace(/[\s,]+$/, '');
+    const parts = s.split(',').map(x => x.trim()).filter(Boolean);
+    if (parts.length >= 2 && !/^\d/.test(parts[parts.length - 1])) out.city = parts[parts.length - 1];
+    return out;
+  }
+  function checkResult(it, t){
+    const warn = []; let sc = 0;
+    const rz = it.zip ? String(it.zip).slice(0, 5) : null, rs = stCode(it.st), rc = normCity(it.city);
+    if (t.st && rs) { if (t.st === rs) sc += 3; else { sc -= 12; warn.push('Autre État : ' + rs + ' (vous avez tapé ' + t.st + ')'); } }
+    if (t.zip && rz) { if (t.zip === rz) sc += 4; else { sc -= 6; warn.push('Autre code postal : ' + rz + ' (vous avez tapé ' + t.zip + ')'); } }
+    if (t.city && rc) {
+      const tc = normCity(t.city);
+      if (tc && (rc.indexOf(tc) >= 0 || tc.indexOf(rc) >= 0)) sc += 2;
+      else if (!(t.zip && rz && t.zip === rz)) { sc -= 4; warn.push('Autre ville : ' + it.city); }
+    }
+    if (t.num) {
+      const rn = it.num ? String(it.num).toLowerCase() : null;
+      if (rn) { if (rn === t.num.toLowerCase()) sc += 3; else { sc -= 4; warn.push('Autre numéro : ' + it.num + ' (vous avez tapé ' + t.num + ')'); } }
+      else if (it.layer === 'street') { sc -= 1; warn.push('Rue seulement : le numéro ' + t.num + ' sera cherché'); }
+      else if (it.layer !== 'venue') { sc -= 2; warn.push('Sans le numéro ' + t.num); }
+    }
+    if (it.exact) sc += 1;
+    if (['locality', 'region', 'postalcode', 'county'].indexOf(it.layer) >= 0) sc -= 3;
+    return { sc, warn };
+  }
   // ----- Recherche (pendant la frappe, ou avec 🔎)
   let searchId = 0, typeTimer = null;
   async function liveSearch(q, full){
@@ -744,11 +813,18 @@
     if (pt) { renderList('endRes', [pt], it => pickEnd(it)); return; }
     if (/goo\.gl|maps\.app/i.test(q)) { $('endRes').innerHTML = ''; msg('searchMsg', 'Lien court Google Maps : ouvrez-le, touchez le point rouge et copiez les chiffres (ex. 39.96, -82.99), puis collez-les ici.'); return; }
     let exact = [], others = [], extra = [], err = null, pending = 3;
+    const typed = parseTyped(q);
     const draw = () => {
       if (my !== searchId) return;
       const list = [];
       exact.concat(others, extra).forEach(o => { if (!list.some(e => hav([e.lat, e.lng], [o.lat, o.lng]) < 30)) list.push(o); });
-      if (list.length) renderList('endRes', list, it => pickWithRefine(it, q));
+      list.forEach((o, i) => { const c = checkResult(o, typed); o.sc = c.sc; o.warn = c.warn; o.ord = i; });
+      list.sort((a, b) => (b.sc - a.sc) || (a.ord - b.ord));
+      if (list.length) {
+        renderList('endRes', list, it => pickWithRefine(it, q));
+        if (!typed.st && !typed.zip && !typed.city) msg('searchMsg', '⚠️ Ajoutez la ville et l\'État (et le code postal si possible). Sinon, la même rue dans une autre ville peut sortir en premier. Exemple : 100 Main St, Newark, NJ 07102');
+        else msg('searchMsg', '');
+      }
       else if (!pending) { $('endRes').innerHTML = ''; msg('searchMsg', err || 'Aucun résultat. Essayez avec le numéro, la rue, la ville et l\'État.'); }
     };
     if (!$('endRes').children.length) $('endRes').innerHTML = '<div class="loading">Recherche…</div>';
@@ -761,6 +837,7 @@
     if (!it.exact && it.layer !== 'address' && it.layer !== 'venue' && houseNum(typed)) {
       $('endRes').innerHTML = '<div class="loading">Recherche du numéro exact…</div>';
       it = await refineExact(it, typed);
+      it.warn = checkResult(it, parseTyped(typed)).warn;
     }
     pickEnd(it);
   }
@@ -886,15 +963,161 @@
     }
     endPt = { lat:it.lat, lng:it.lng, label:it.label, layer:it.layer };
     const rec = store.get('recent', []).filter(r => r.label !== it.label);
-    rec.unshift(endPt); store.set('recent', rec.slice(0, 6));
+    rec.unshift(Object.assign({}, endPt)); store.set('recent', rec.slice(0, 6));
+    endPt.warn = it.warn || null;
     if (endMarker) endMarker.remove();
     endMarker = addMarker(it.lat, it.lng, '🏁');
     $('endQ').blur();
     calc();
   }
 
+  // ================= Routes interdites aux camions et villes serrées (NY, NJ, CT, MA) =================
+  const inBox = (p, b) => p[0] >= b[0] && p[0] <= b[1] && p[1] >= b[2] && p[1] <= b[3];
+  const BOX_NY = [40.48, 41.40, -74.03, -71.80], BOX_CT = [40.95, 42.06, -73.75, -71.78], BOX_MA = [41.20, 42.90, -73.52, -69.90];
+  const BOX_BOSTON = [42.28, 42.40, -71.20, -71.00];
+  const BANNED = [
+    { re:/garden state/i, ok: p => p[0] < 40.27, why:'Garden State Parkway (interdit aux camions au nord de la sortie 105)' },
+    { re:/pulaski skyway/i, why:'Pulaski Skyway (interdit aux camions)' },
+    { re:/palisades/i, box:[40.80, 41.35, -74.10, -73.90], why:'Palisades Parkway (interdit aux camions)' },
+    { re:/storrow|soldiers field|jamaicaway|arborway|riverway|fenway|memorial dr|day b(ou)?le?v(ar)?d|fresh pond p|alewife brook/i, box:BOX_BOSTON, why:'Parkway de Boston (interdit aux camions, ponts bas)' },
+    { re:/fdr dr|f\.?d\.?r\.? drive|roosevelt dr|harlem river dr|henry hudson/i, box:BOX_NY, why:'Voie de New York interdite aux camions' },
+    { re:/p(ar)?kwy\b|parkway/i, box:BOX_NY, why:'Parkway de New York (interdit aux camions)' },
+    { re:/p(ar)?kwy\b|parkway/i, box:BOX_CT, why:'Parkway du Connecticut (Merritt / Wilbur Cross : interdit aux camions)' },
+    { re:/p(ar)?kwy\b|parkway/i, box:BOX_MA, why:'Parkway du Massachusetts (souvent interdit aux camions)' }
+  ];
+  // [nom, lat, lng, rayon en km] : centres-villes serrés (rues étroites, voitures garées, embouteillages)
+  const ZONES = [
+    ['Boston centre', 42.357, -71.062, 2.5], ['Cambridge', 42.373, -71.110, 2], ['Somerville', 42.390, -71.100, 1.5], ['Chelsea / Everett', 42.398, -71.040, 1.5],
+    ['Brookline', 42.333, -71.121, 1.5], ['Quincy', 42.252, -71.002, 1.3], ['Lynn', 42.465, -70.946, 1.5], ['Worcester', 42.262, -71.802, 2],
+    ['Springfield MA', 42.104, -72.590, 1.8], ['Lowell', 42.640, -71.314, 1.5], ['Lawrence', 42.707, -71.163, 1.5], ['Brockton', 42.083, -71.019, 1.5],
+    ['New Bedford', 41.636, -70.925, 1.5], ['Fall River', 41.701, -71.155, 1.5],
+    ['Newark', 40.736, -74.172, 2.5], ['Jersey City', 40.718, -74.060, 2.3], ['Hoboken', 40.744, -74.032, 1.3], ['Union City / West New York', 40.775, -74.020, 1.8],
+    ['Bayonne', 40.669, -74.114, 1.5], ['Elizabeth', 40.664, -74.212, 1.8], ['Paterson', 40.917, -74.172, 2], ['Passaic', 40.857, -74.128, 1.3],
+    ['New Brunswick', 40.494, -74.446, 1.3], ['Perth Amboy', 40.507, -74.271, 1], ['Trenton', 40.220, -74.763, 1.8], ['Camden', 39.944, -75.119, 1.8],
+    ['Atlantic City', 39.360, -74.432, 1.8],
+    ['Manhattan', 40.758, -73.985, 4], ['Brooklyn centre', 40.690, -73.985, 2.5]
+  ];
+  const zoneAt = p => ZONES.find(z => hav(p, [z[1], z[2]]) < z[3] * 1000);
+  function analyze(r, from, to){
+    const pts = r.latlngs;
+    r.banned = []; r.problems = []; r.cityHits = []; r.streetMi = null;
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + hav(pts[i-1], pts[i]));
+    r.cum = cum;
+    (r.steps || []).forEach(st => {
+      const nm = st.name || ''; if (!nm || nm === '-') return;
+      const wp = st.way_points || [0, 0];
+      for (const b of BANNED) {
+        if (!b.re.test(nm)) continue;
+        const bad = p => p && (!b.box || inBox(p, b.box)) && !(b.ok && b.ok(p));
+        let hit = false;
+        for (let i = wp[0]; i <= wp[1] && !hit; i++) hit = bad(pts[i]);
+        if (!hit) continue;
+        if (r.banned.indexOf(b.why) < 0) r.banned.push(b.why);
+        let acc = 1e9;
+        for (let i = wp[0]; i <= wp[1] && i < pts.length; i++) {
+          if (i > wp[0]) acc += hav(pts[i-1], pts[i]);
+          const p = pts[i];
+          if (acc >= 1200 && bad(p) && hav(p, from) > 1500 && hav(p, to) > 1500) { r.problems.push({ lat:p[0], lng:p[1], h:250, i, j:i }); acc = 0; }
+        }
+        break;
+      }
+    });
+    if (r.wt && pts.length > 1) {
+      const L = cum[cum.length - 1]; let street = 0; const zoneM = {}, zoneI = {};
+      const zs = ZONES.filter(z => hav([z[1], z[2]], from) > z[3]*1000 + 800 && hav([z[1], z[2]], to) > z[3]*1000 + 800);
+      r.wt.forEach(v3 => {
+        const a = v3[0], b = v3[1], v = v3[2];
+        if (v !== 2 && v !== 3) return;
+        for (let i = a; i < b && i + 1 < pts.length; i++) {
+          const d = cum[i+1] - cum[i];
+          if (v === 3 && cum[i] > 2400 && L - cum[i] > 2400) street += d;
+          for (const z of zs) if (hav(pts[i], [z[1], z[2]]) < z[3] * 1000) {
+            zoneM[z[0]] = (zoneM[z[0]] || 0) + d;
+            const zi = zoneI[z[0]] || (zoneI[z[0]] = { i, j:i, z }); zi.i = Math.min(zi.i, i); zi.j = Math.max(zi.j, i + 1);
+          }
+        }
+      });
+      r.streetMi = street / M_PER_MI;
+      r.cityHits = Object.keys(zoneM).filter(k => zoneM[k] > 480).map(k => ({ name:k, mi: zoneM[k] / M_PER_MI }));
+      r.cityHits.forEach(h => { const zi = zoneI[h.name]; r.problems.push({ lat:zi.z[1], lng:zi.z[2], h:zi.z[3] * 1000, i:zi.i, j:zi.j }); });
+    }
+    r.problems.sort((a, b) => a.i - b.i);
+    const cityMi = r.cityHits.reduce((s, h) => s + h.mi, 0);
+    // « coût » d'une route pour un chauffeur payé au mile : les miles comptent beaucoup, le temps aussi, les petites rues et les interdits encore plus
+    r.cost = r.miles + (r.secs / 3600) * 25 + (r.streetMi || 0) * 3 + cityMi * 8 + (r.banned.length ? 1000 : 0);
+    return r;
+  }
+  function mergeRoutes(all){
+    const out = [];
+    all.forEach(r => {
+      const same = out.find(o => Math.abs(o.miles - r.miles) <= Math.max(0.2, o.miles * 0.003) && Math.abs(o.secs - r.secs) <= Math.max(60, o.secs * 0.015));
+      if (same) { if (r.cost < same.cost) { out[out.indexOf(same)] = r; } }
+      else out.push(r);
+    });
+    out.sort((a, b) => a.cost - b.cost);
+    return out.slice(0, 5);
+  }
+  // Le service gratuit n'accepte les zones à éviter que sur 150 km : on refait seulement le morceau à problème
+  // (≈ 25 km avant jusqu'à ≈ 25 km après), puis on le recolle dans la route complète.
+  async function fixOnce(r, from, to){
+    if (!r.problems || !r.problems.length) return null;
+    const pts = r.latlngs, cum = r.cum, L = cum[cum.length - 1], last = pts.length - 1;
+    const startM = Math.max(0, cum[r.problems[0].i] - 25000);
+    const inc = []; let endM = startM, area = 0;
+    for (const p of r.problems) {
+      const e = Math.min(L, cum[Math.min(p.j, last)] + 25000);
+      const ar = Math.pow(2 * p.h / 1000, 2);
+      if (inc.length && (e - startM > 135000 || area + ar > 190)) break;
+      inc.push(p); area += ar; endM = Math.max(endM, e);
+    }
+    let iA = 0; while (iA < last && cum[iA + 1] <= startM) iA++;
+    let iB = last; while (iB > iA + 1 && cum[iB - 1] >= endM) iB--;
+    const A = pts[iA], B = pts[iB];
+    if (hav(A, B) > 140000) return null;
+    const avoid = inc.filter(p => hav([p.lat, p.lng], A) > p.h * 1.5 + 500 && hav([p.lat, p.lng], B) > p.h * 1.5 + 500).map(p => [p.lat, p.lng, p.h]);
+    if (!avoid.length) return null;
+    const det = (await fetchRoute(A, B, false, { pref: (r.opt && r.opt.pref) || 'recommended', avoid }))[0];
+    if (!det || det.latlngs.length < 2) return null;
+    // Recollage : début de l'ancienne route + détour + fin de l'ancienne route
+    const dl = det.latlngs.length, dEnd = iA + dl - 1, mapB = j => dEnd + (j - iB);
+    const latlngs = pts.slice(0, iA).concat(det.latlngs, pts.slice(iB + 1));
+    const steps = [];
+    r.steps.forEach(st => { if (st.way_points[0] < iA) steps.push(Object.assign({}, st, { way_points:[st.way_points[0], Math.min(st.way_points[1], iA)] })); });
+    det.steps.forEach((st, k) => {
+      if (st.type === 10 && iB < last) return;                 // « arrivée » du détour : pas une vraie arrivée
+      const c = Object.assign({}, st, { way_points:[iA + st.way_points[0], iA + st.way_points[1]] });
+      if (k === 0 && iA > 0) { c.type = 6; c.instruction = 'Continuez' + (st.name && st.name !== '-' ? ' sur ' + st.name : ' tout droit'); }
+      steps.push(c);
+    });
+    r.steps.forEach(st => { if (st.way_points[1] > iB) steps.push(Object.assign({}, st, { way_points:[mapB(Math.max(st.way_points[0], iB)), mapB(st.way_points[1])] })); });
+    let wt = null;
+    if (r.wt && det.wt) {
+      wt = [];
+      r.wt.forEach(v => { if (v[0] < iA) wt.push([v[0], Math.min(v[1], iA), v[2]]); });
+      det.wt.forEach(v => wt.push([iA + v[0], iA + v[1], v[2]]));
+      r.wt.forEach(v => { if (v[1] > iB) wt.push([mapB(Math.max(v[0], iB)), mapB(v[1]), v[2]]); });
+    }
+    const cut = cum[iB] - cum[iA];
+    return { latlngs, steps, wt, miles: r.miles - cut / M_PER_MI + det.miles, secs: Math.max(0, r.secs - r.secs * cut / (L || 1)) + det.secs,
+             toll: r.toll === true || det.toll === true ? true : (r.toll === false && det.toll === false ? false : null),
+             opt: { pref: (r.opt && r.opt.pref) || 'recommended' }, fixed: true };
+  }
+  async function fixRoute(r, from, to){
+    let cur = r, changed = false;
+    for (let k = 0; k < 3 && cur.problems && cur.problems.length; k++) {
+      let nx = null;
+      try { nx = await fixOnce(cur, from, to); } catch(e){}
+      if (!nx) break;
+      analyze(nx, from, to);
+      if (nx.cost >= cur.cost) break;
+      cur = nx; changed = true;
+    }
+    return changed ? cur : null;
+  }
+  function paperMiles(){ const p = store.get('paperMi', null); return p && endPt && p.label === endPt.label && p.mi > 0 ? p.mi : null; }
+
   // ================= Calcul de route =================
-  function buildBody(from, to, withAlt, withExtras){
+  function buildBody(from, to, withAlt, withExtras, o){
     const t = Object.assign({}, defTruck, store.get('truck', {}));
     const ft2m = f => f * 0.3048;
     const restr = {
@@ -912,25 +1135,30 @@
       options: { vehicle_type: 'hgv', profile_params: { restrictions: restr } }
     };
     if (t.avoidTolls) body.options.avoid_features = ['tollways'];
-    if (withExtras) body.extra_info = ['tollways'];
+    if (withExtras) body.extra_info = ['tollways', 'waytype'];
     if (withAlt) body.alternative_routes = { target_count: 3, share_factor: 0.6, weight_factor: 1.6 };
+    body.preference = (o && o.pref) || 'recommended';      // recommended = conseillé, fastest = plus rapide, shortest = plus court
+    if (o && o.avoid && o.avoid.length) body.options.avoid_polygons = { type:'MultiPolygon', coordinates: o.avoid.map(a => {
+      const dLat = a[2] / 111320, dLng = a[2] / (111320 * Math.cos(a[0] * Math.PI / 180));
+      return [[[a[1]-dLng, a[0]-dLat], [a[1]+dLng, a[0]-dLat], [a[1]+dLng, a[0]+dLat], [a[1]-dLng, a[0]+dLat], [a[1]-dLng, a[0]-dLat]]];
+    }) };
     return body;
   }
-  async function fetchRoute(from, to, withAlt){
+  async function fetchRoute(from, to, withAlt, o){
     // Le service gratuit refuse les routes alternatives au-delà d'environ 60 miles : on réessaie plus simplement.
     const tries = withAlt ? [[true, true], [false, true], [false, false]] : [[false, true], [false, false]];
     let last;
     for (const [alt, ex] of tries) {
-      try { return await fetchRoute1(from, to, alt, ex); }
+      try { return await fetchRoute1(from, to, alt, ex, o); }
       catch(e){ last = e; if (e.status !== 400 && e.status !== 500) throw e; }
     }
     throw last;
   }
-  async function fetchRoute1(from, to, withAlt, withExtras){
+  async function fetchRoute1(from, to, withAlt, withExtras, o){
     const r = await net('https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson', {
       method: 'POST',
       headers: { 'Authorization': key(), 'Content-Type': 'application/json', 'Accept': 'application/geo+json, application/json' },
-      body: JSON.stringify(buildBody(from, to, withAlt, withExtras))
+      body: JSON.stringify(buildBody(from, to, withAlt, withExtras, o))
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(errText(j, r.status)); e.status = r.status; throw e; }
@@ -938,17 +1166,19 @@
       const latlngs = f.geometry.coordinates.map(c => [c[1], c[0]]);
       const steps = [];
       (f.properties.segments || []).forEach(s => (s.steps || []).forEach(st => steps.push(st)));
-      const tw = f.properties.extras && f.properties.extras.tollways;
+      const ex = f.properties.extras || {};
+      const tw = ex.tollways, wty = ex.waytypes || ex.waytype;
       const toll = tw ? tw.values.some(v => v[2] === 1) : null;
       return { latlngs, steps, miles: f.properties.summary.distance || 0, secs: f.properties.summary.duration || 0,
-               toll };
+               toll, wt: wty ? wty.values : null, opt: o || {} };
     });
   }
   let calcId = 0;
   async function calc(){
     const my = ++calcId;
     openView('vPreview');
-    $('prevDest').textContent = endPt ? 'Vers : ' + endPt.label : '';
+    $('prevDest').innerHTML = endPt ? 'Vers : <b>' + esc(endPt.label) + '</b><br><a class="checkLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + endPt.lat + ',' + endPt.lng + '">📍 Vérifier ce point sur Google Maps</a>' : '';
+    { const p = store.get('paperMi', null); $('paperMi').value = p && endPt && p.label === endPt.label && p.mi ? p.mi : ''; }
     $('routeList').innerHTML = '<div class="loading">Calcul de la route camion…</div>';
     msg('routeMsg', ''); $('poiInfo').textContent = ''; hide('btnStart');
     if (!key()) { $('routeList').innerHTML = ''; msg('routeMsg', 'Mettez d\'abord votre clé dans ☰ Menu › Réglages.'); return; }
@@ -963,18 +1193,41 @@
       from = myPos;
     }
     try {
-      const dest = endPt;
-      const res = await fetchRoute(from, [dest.lat, dest.lng], true);
+      const dest = endPt, to = [dest.lat, dest.lng];
+      // 3 calculs camion en même temps : conseillé (+ autres chemins), le plus rapide, le plus court
+      const got = await Promise.allSettled([
+        fetchRoute(from, to, true, { pref:'recommended' }),
+        fetchRoute(from, to, false, { pref:'fastest' }),
+        fetchRoute(from, to, false, { pref:'shortest' })
+      ]);
       if (my !== calcId || endPt !== dest) return;           // annulé pendant le calcul
-      if (!res.length) throw new Error('Aucune route camion trouvée.');
-      routes = res;
+      let all = [], firstErr = null;
+      got.forEach(g => { if (g.status === 'fulfilled') all = all.concat(g.value); else if (!firstErr) firstErr = g.reason; });
+      if (!all.length) throw firstErr || new Error('Aucune route camion trouvée.');
+      all.forEach(r => analyze(r, from, to));
+      // Si une route passe par un parkway interdit ou un centre-ville serré : on cherche aussi une version qui les évite
+      const flagged = all.filter(r => r.problems.length).sort((a, b) => a.cost - b.cost);
+      const toFix = flagged.slice(0, 1);
+      const sh = flagged.slice().sort((a, b) => a.miles - b.miles)[0];
+      if (sh && toFix.indexOf(sh) < 0) toFix.push(sh);
+      if (toFix.length) {
+        $('routeList').innerHTML = '<div class="loading">Recherche d\'une route qui évite les parkways interdits et les centres-villes…</div>';
+        const fixed = await Promise.all(toFix.map(r => fixRoute(r, from, to).catch(() => null)));
+        if (my !== calcId || endPt !== dest) return;
+        fixed.forEach(f => { if (f) all.push(f); });
+      }
+      routes = mergeRoutes(all);
       chosen = 0; drawRoutes(); listRoutes(); show('btnStart');
       const warn = [];
+      if (dest.warn && dest.warn.length) warn.push('⚠️ <b>Vérifiez l\'adresse :</b> ' + esc(dest.warn.join(' · ')));
       const last = routes[0].latlngs[routes[0].latlngs.length - 1];
-      const gap = hav(last, [dest.lat, dest.lng]);
+      const gap = hav(last, to);
       if (gap > 250) warn.push('⚠️ La route s\'arrête à ' + fmtDist(gap) + ' de l\'adresse (pas de route camion connue plus près).');
       if (dest.layer && ['street','locality','localadmin','county','region','postalcode','neighbourhood','borough'].indexOf(dest.layer) >= 0)
         warn.push('⚠️ Adresse approximative (rue ou ville seulement). Pour une livraison, mettez le numéro exact.');
+      if (routes[0].banned.length) warn.push('⛔ Toutes les routes trouvées passent par une voie interdite aux camions. Suivez les panneaux « Trucks » / « No commercial vehicles ».');
+      const dz = zoneAt(to);
+      if (dz) warn.push('🏙️ Livraison en ville serrée (' + dz[0] + ') : rues étroites, voitures garées. Regardez l\'entrée camion sur Google Maps (Street View) avant d\'arriver.');
       msg('routeMsg', warn.join('<br>'));
       loadPois(routes[0]);
     } catch(e){ if (my !== calcId) return; $('routeList').innerHTML = ''; msg('routeMsg', e.message); }
@@ -994,18 +1247,31 @@
   function listRoutes(){
     const box = $('routeList'); box.innerHTML = '';
     const arrive = s => fmtClock(new Date(Date.now() + s*1000));
-    let fastest = 0; routes.forEach((r, i) => { if (r.secs < routes[fastest].secs) fastest = i; });
+    const n1 = x => x < 10 ? x.toFixed(1).replace('.', ',') : String(Math.round(x));
+    let fastest = 0, shortest = 0;
+    routes.forEach((r, i) => { if (r.secs < routes[fastest].secs) fastest = i; if (r.miles < routes[shortest].miles) shortest = i; });
+    const paper = paperMiles();
     routes.forEach((r, i) => {
       const d = document.createElement('div');
       d.className = 'routeCard' + (i === chosen ? ' on' : '');
-      const mi = r.miles < 10 ? r.miles.toFixed(1).replace('.', ',') : Math.round(r.miles);
-      d.innerHTML = '<div><div class="t">' + fmtDur(r.secs) + '</div><div class="d">' + mi + ' mi · arrivée ' + arrive(r.secs) + '</div>' +
-                    (r.toll === true ? '<div style="margin-top:5px"><span class="badge peage">💲 Péage</span></div>' : r.toll === false ? '<div style="margin-top:5px"><span class="badge nopeage">Sans péage</span></div>' : '') + '</div>' +
-                    (routes.length > 1 && i === fastest ? '<span class="tag">Plus rapide</span>' : '');
+      const b = [];
+      if (r.toll === true) b.push('<span class="badge peage">💲 Péage</span>'); else if (r.toll === false) b.push('<span class="badge nopeage">Sans péage</span>');
+      (r.banned || []).forEach(w => b.push('<span class="badge interdit">⛔ ' + esc(w) + '</span>'));
+      (r.cityHits || []).forEach(h => b.push('<span class="badge ville">🏙️ Rues de ville : ' + esc(h.name) + ' ' + n1(h.mi) + ' mi</span>'));
+      if (r.fixed) b.push('<span class="badge nopeage">✅ Détour : évite parkway interdit / centre-ville</span>');
+      if (r.streetMi != null && r.streetMi >= 1) b.push('<span class="badge ville">🏘️ Petites rues : ' + n1(r.streetMi) + ' mi</span>');
+      if (paper) { const df = r.miles - paper; b.push('<span class="badge papier' + (df > 5 ? ' plus' : '') + '">📄 ' + (df >= 0 ? '+' : '−') + n1(Math.abs(df)) + ' mi / papier</span>'); }
+      const tags = [];
+      if (routes.length > 1 && i === 0) tags.push('<span class="tag">Conseillé</span>');
+      if (routes.length > 1 && i === shortest) tags.push('<span class="tag court">Plus court</span>');
+      if (routes.length > 1 && i === fastest) tags.push('<span class="tag rapide">Plus rapide</span>');
+      d.innerHTML = '<div><div class="t">' + n1(r.miles) + ' mi · ' + fmtDur(r.secs) + '</div><div class="d">Arrivée ' + arrive(r.secs) + '</div>' +
+                    (b.length ? '<div style="margin-top:5px;line-height:1.9">' + b.join('') + '</div>' : '') + '</div>' +
+                    (tags.length ? '<div class="tags">' + tags.join('') + '</div>' : '');
       d.onclick = () => selectRoute(i);
       box.appendChild(d);
     });
-    $('prevTitle').textContent = routes.length > 1 ? 'Choisissez votre route' : 'Route camion';
+    $('prevTitle').textContent = routes.length > 1 ? routes.length + ' routes camion — choisissez' : 'Route camion';
     placeFabs();
   }
   function cancelRoute(){
@@ -1017,6 +1283,11 @@
     anim.zoom = null;
     map.easeTo({ center: myPos ? [myPos[1], myPos[0]] : map.getCenter(), zoom:15, bearing:0, pitch:0, padding:{ top:0, bottom:0, left:0, right:0 }, duration:700 });
   }
+  $('paperMi').addEventListener('input', () => {
+    const v = parseFloat($('paperMi').value);
+    store.set('paperMi', { label: endPt ? endPt.label : '', mi: isNaN(v) ? null : v });
+    if (routes.length && !nav) listRoutes();
+  });
   $('prevCancel').onclick = cancelRoute;
   $('prevClose').onclick = cancelRoute;
 
@@ -1296,6 +1567,15 @@
     }
   }
 
+  // Nouvelle route en roulant : même choix (conseillé / plus court / plus rapide), et on évite encore les interdits et les centres-villes
+  async function reFetch(n){
+    const to = [endPt.lat, endPt.lng], from = myPos;
+    const pref = (n && n.route && n.route.opt && n.route.opt.pref) || 'recommended';
+    const r = await fetchRoute(from, to, false, { pref });
+    r.forEach(x => analyze(x, from, to));
+    if (r[0] && r[0].problems.length) { const f = await fixRoute(r[0], from, to).catch(() => null); if (f) return [f]; }
+    return r;
+  }
   async function recalc(){
     const n = nav; n.recalcing = true;
     if (!navigator.onLine) {
@@ -1309,7 +1589,7 @@
     $('navArrow').textContent = '↻'; $('navDist').textContent = 'Nouvelle route…'; $('navText').textContent = 'Recherche du meilleur chemin';
     speak('Nouvelle route en calcul.');
     try {
-      const r = await fetchRoute(myPos, [endPt.lat, endPt.lng], false);
+      const r = await reFetch(n);
       if (!nav) return;
       routes = r; chosen = 0;
       const alerted = n.alerted, follow = n.follow;
