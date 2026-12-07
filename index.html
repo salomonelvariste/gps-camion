@@ -112,6 +112,26 @@
   .badge { display:inline-block; font-size:12px; font-weight:800; padding:3px 7px; border-radius:7px; margin-right:4px; }
   .badge.peage { background:#ffe7b3; color:#7a4b00; }
   .badge.nopeage { background:#dff5ea; color:#17603a; }
+  /* ----- Voir l'adresse (photos) ----- */
+  #vPhotos { overflow-y:auto; }
+  .btnBig.vert { background:var(--vert); color:#fff; }
+  .phBtn { flex:none; width:44px; height:44px; border-radius:12px; background:var(--gris); color:var(--texte); font-size:20px; }
+  .satBox { position:relative; width:100%; height:260px; overflow:hidden; border-radius:16px; background:#22303c; margin-top:10px; }
+  .satBox img.tile { position:absolute; width:256px; height:256px; max-width:none; }
+  .satBox .pin { position:absolute; left:50%; top:50%; transform:translate(-50%,-100%); font-size:34px; filter:drop-shadow(0 2px 3px rgba(0,0,0,.7)); pointer-events:none; }
+  .satBox .zm { position:absolute; right:8px; top:8px; display:flex; flex-direction:column; gap:6px; }
+  .satBox .zm button { width:40px; height:40px; border-radius:10px; background:rgba(255,255,255,.92); color:#000; font-size:22px; font-weight:800; }
+  .satBox .cr { position:absolute; left:6px; bottom:4px; font-size:10px; color:#fff; text-shadow:0 0 3px #000; }
+  .phGrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .phGrid .ph { position:relative; border-radius:12px; overflow:hidden; background:var(--gris); aspect-ratio:4/3; }
+  .phGrid .ph img { width:100%; height:100%; object-fit:cover; display:block; }
+  .phGrid .ph span { position:absolute; left:0; right:0; bottom:0; background:rgba(0,0,0,.6); color:#fff; font-size:12px; padding:4px 6px; }
+  .linkBtn { display:block; text-align:center; text-decoration:none; margin-top:10px; }
+  #phBig { position:fixed; inset:0; z-index:2000; background:#000; display:flex; flex-direction:column; justify-content:center; }
+  #phBig img { width:100%; max-height:80vh; object-fit:contain; }
+  #phBig .bar { position:absolute; top:calc(var(--safeT) + 10px); left:10px; right:10px; display:flex; justify-content:space-between; gap:10px; }
+  #phBig .bar a, #phBig .bar button { background:rgba(255,255,255,.9); color:#000; border-radius:12px; padding:10px 14px; font-weight:800; text-decoration:none; font-size:15px; }
+  #phBig .info { color:#fff; text-align:center; font-size:14px; margin-top:10px; }
   .list .item .bad { color:#e0392b; font-weight:800; }
   .routeCard .tags { display:flex; flex-direction:column; gap:5px; align-items:flex-end; flex:none; margin-left:8px; }
   .routeCard .tag.court { background:#0a84c6; }
@@ -225,6 +245,29 @@
   <div class="note">Astuce : écrivez l'adresse complète avec le numéro, la rue, la ville et l'État. Exemple : 100 Main St, Newark, NJ</div>
 </div>
 
+<!-- Voir l'adresse : vue satellite + photos de rue -->
+<div id="vPhotos" class="sheet full hidden">
+  <div class="sheetHead"><h2>📷 Voir l'adresse</h2><button class="xbtn" id="phClose">✕</button></div>
+  <div id="phLabel" style="font-size:17px;font-weight:800;line-height:1.3"></div>
+  <div id="phWarn"></div>
+  <div class="sectionT">Vue du ciel (satellite)</div>
+  <div class="satBox" id="satBox"></div>
+  <div class="note" style="margin-top:6px">Regardez le bâtiment, le parking et les quais de chargement (docks).</div>
+  <div class="sectionT">Photos de la rue</div>
+  <a class="btnBig bleu linkBtn" id="phStreetView" target="_blank" rel="noopener">👁️ Street View (Google) : voir la façade et l'enseigne</a>
+  <a class="btnBig grisB linkBtn" id="phGooglePlace" target="_blank" rel="noopener">🏢 Photos et nom de l'entreprise (Google Maps)</a>
+  <div id="phMly"></div>
+  <div class="row2" id="phBtns">
+    <button class="btnBig grisB" id="phBack">← Retour</button>
+    <button class="btnBig vert" id="phGo">✔ C'est ici, y aller</button>
+  </div>
+</div>
+<div id="phBig" class="hidden">
+  <div class="bar"><button id="phBigClose">✕ Fermer</button><a id="phBigLink" target="_blank" rel="noopener">Ouvrir en grand ↗</a></div>
+  <img id="phBigImg" alt="">
+  <div class="info" id="phBigInfo"></div>
+</div>
+
 <!-- Aperçu des routes -->
 <div id="vPreview" class="sheet hidden">
   <div class="grip"></div>
@@ -268,6 +311,8 @@
     <label>Clé OpenRouteService (gratuite sur <a href="https://account.heigit.org" target="_blank" rel="noopener" style="color:#0a84c6">account.heigit.org</a>)</label>
     <input type="password" id="apiKey" placeholder="Collez votre clé ici" autocomplete="off">
     <div class="check"><input type="checkbox" id="showKey"> <span>Afficher la clé</span></div>
+    <label>Photos de rue Mapillary (facultatif, gratuit) — clé « Client Token » sur <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener" style="color:#0a84c6">mapillary.com</a></label>
+    <input type="password" id="mlyKey" placeholder="MLY|… (laisser vide si vous n'en avez pas)" autocomplete="off">
     <label>Mode nuit</label>
     <select id="nightMode">
       <option value="auto">Automatique (le soir)</option>
@@ -466,7 +511,7 @@
   let nav = null, watchId = null, wakeLock = null;
 
   // ================= Vues =================
-  const views = ['vSearch','vPreview','vMenu','vReport','vTurns','vWelcome'];
+  const views = ['vSearch','vPreview','vMenu','vReport','vTurns','vWelcome','vPhotos'];
   function openView(id){
     views.forEach(v => v === id ? show(v) : hide(v));
     const homeUI = !id && !nav;
@@ -480,7 +525,7 @@
     else if (open && open !== 'vSearch') bottom = $(open).offsetHeight + 14;
     $('fabR').style.bottom = 'calc(' + bottom + 'px + ' + (nav || open ? '0px' : 'var(--safeB)') + ')';
     $('speedBox').style.bottom = $('fabR').style.bottom;
-    $('fabR').classList.toggle('hidden', open === 'vSearch' || open === 'vTurns' || open === 'vWelcome');
+    $('fabR').classList.toggle('hidden', open === 'vSearch' || open === 'vTurns' || open === 'vWelcome' || open === 'vPhotos');
   }
   window.addEventListener('resize', placeFabs);
 
@@ -530,6 +575,7 @@
   };
   function loadSet(){
     $('apiKey').value = store.get('key', '');
+    $('mlyKey').value = store.get('mly', '');
     const o = Object.assign({}, defOpts, store.get('opts', {}));
     $('optCam').checked = o.cam; $('optWeigh').checked = o.weigh; $('optPolice').checked = o.police; $('optSpeed').checked = o.speed;
     $('nightMode').value = store.get('night', 'auto');
@@ -537,6 +583,7 @@
   $('showKey').onchange = () => $('apiKey').type = $('showKey').checked ? 'text' : 'password';
   $('btnSaveSet').onclick = () => {
     store.set('key', $('apiKey').value.trim());
+    store.set('mly', $('mlyKey').value.trim());
     store.set('opts', { cam:$('optCam').checked, weigh:$('optWeigh').checked, police:$('optPolice').checked, speed:$('optSpeed').checked });
     store.set('night', $('nightMode').value); isNight = null; applyNight();
     $('showKey').checked = false; $('apiKey').type = 'password';
@@ -593,8 +640,11 @@
       if (it.warn && it.warn.length) sub.push('<span class="bad">⚠️ ' + esc(it.warn.join(' · ')) + '</span>');
       if (myPos && it.lat != null && !it.icon) sub.push('à ' + fmtDist(hav(myPos, [it.lat, it.lng])) + ' de vous');
       d.innerHTML = '<div class="ic">' + (it.icon || layerIcon(it.layer)) + '</div><div style="flex:1"><div>' + esc(it.label) + '</div>' +
-                    (sub.length ? '<div class="sub">' + sub.join('<br>') + '</div>' : '') + '</div>';
+                    (sub.length ? '<div class="sub">' + sub.join('<br>') + '</div>' : '') + '</div>' +
+                    (box === 'endRes' || box === 'recentList' ? '<button class="phBtn" aria-label="Voir l\'adresse">📷</button>' : '');
       d.onclick = () => { if (Date.now() - (drawnAt[box] || 0) < 500) return; onPick(it); };
+      const pb = d.querySelector('.phBtn');
+      if (pb) pb.onclick = e => { e.stopPropagation(); openPhotos(it, () => onPick(it)); };
       $(box).appendChild(d);
     });
   }
@@ -1016,6 +1066,76 @@
   }
   function paperMiles(){ const p = store.get('paperMi', null); return p && endPt && p.label === endPt.label && p.mi > 0 ? p.mi : null; }
 
+  // ================= Voir l'adresse : satellite + photos de rue =================
+  // Satellite : images Esri World Imagery (gratuit, sans clé). Rue : Google Street View (lien) et Mapillary (clé gratuite, facultative).
+  const ph = { it:null, z:18, onGo:null, back:null, req:0 };
+  function satX(lng, z){ return (lng + 180) / 360 * Math.pow(2, z) * 256; }
+  function satY(lat, z){ const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z) * 256; }
+  function drawSat(){
+    const box = $('satBox'), it = ph.it; if (!it) return;
+    const W = box.clientWidth || 360, H = box.clientHeight || 260, z = ph.z;
+    const px = satX(it.lng, z), py = satY(it.lat, z);
+    const x0 = px - W / 2, y0 = py - H / 2;
+    let html = '';
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W) / 256); tx++)
+      for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H) / 256); ty++)
+        html += '<img class="tile" alt="" style="left:' + Math.round(tx * 256 - x0) + 'px;top:' + Math.round(ty * 256 - y0) + 'px" src="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + ty + '/' + tx + '">';
+    box.innerHTML = html + '<div class="pin">📍</div><div class="zm"><button id="satIn">+</button><button id="satOut">−</button></div><div class="cr">Images © Esri, Maxar, Earthstar Geographics</div>';
+    $('satIn').onclick = () => { if (ph.z < 19) { ph.z++; drawSat(); } };
+    $('satOut').onclick = () => { if (ph.z > 15) { ph.z--; drawSat(); } };
+  }
+  function openPhotos(it, onGo){
+    ph.it = it; ph.z = 18; ph.onGo = onGo || null;
+    ph.back = ['vSearch', 'vPreview'].find(v => !$(v).classList.contains('hidden')) || null;
+    $('phLabel').textContent = it.label || '';
+    $('phWarn').innerHTML = it.warn && it.warn.length ? '<div class="msg err">⚠️ ' + esc(it.warn.join(' · ')) + '</div>' : '';
+    $('phStreetView').href = 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + it.lat + ',' + it.lng;
+    $('phGooglePlace').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.label || (it.lat + ',' + it.lng));
+    $('phGo').classList.toggle('hidden', !ph.onGo);
+    openView('vPhotos');
+    $('vPhotos').scrollTop = 0;
+    setTimeout(drawSat, 30);
+    loadMly(it);
+  }
+  async function loadMly(it){
+    const my = ++ph.req, box = $('phMly'), tok = store.get('mly', '').trim();
+    if (!tok) { box.innerHTML = '<div class="note">Pour voir aussi des photos de rue directement ici, mettez une clé Mapillary gratuite dans ☰ Menu › Réglages.</div>'; return; }
+    box.innerHTML = '<div class="loading">Recherche de photos de la rue…</div>';
+    const d = 0.0018, bb = [it.lng - d * 1.3, it.lat - d, it.lng + d * 1.3, it.lat + d].map(v => v.toFixed(6)).join(',');
+    try {
+      const r = await fetch('https://graph.mapillary.com/images?access_token=' + encodeURIComponent(tok) +
+        '&fields=id,thumb_1024_url,thumb_2048_url,captured_at,compass_angle,computed_compass_angle,geometry,computed_geometry&limit=200&bbox=' + bb);
+      const j = await r.json().catch(() => ({}));
+      if (my !== ph.req) return;
+      if (!r.ok) { box.innerHTML = '<div class="msg err">Photos Mapillary non chargées (' + (r.status === 401 || r.status === 403 ? 'clé refusée — vérifiez la clé dans Réglages' : 'erreur ' + r.status) + ').</div>'; return; }
+      const here = [it.lat, it.lng];
+      const list = (j.data || []).map(x => {
+        const g = (x.computed_geometry || x.geometry || {}).coordinates; if (!g) return null;
+        const p = [g[1], g[0]], dist = hav(p, here), ang = x.computed_compass_angle != null ? x.computed_compass_angle : x.compass_angle;
+        let off = 90; if (ang != null && dist > 5) { off = Math.abs(bearing(p, here) - ang); if (off > 180) off = 360 - off; }
+        // meilleures photos : proches, récentes, et l'appareil regarde vers l'adresse
+        const age = (Date.now() - (x.captured_at || 0)) / (365 * 864e5);
+        return { x, p, dist, off, score: dist + off * 1.5 + Math.min(age, 10) * 8 };
+      }).filter(Boolean).filter(o => o.dist < 220 && o.off < 75).sort((a, b) => a.score - b.score);
+      const pick = []; list.forEach(o => { if (pick.length < 8 && !pick.some(p => hav(p.p, o.p) < 8 && Math.abs(p.off - o.off) < 15)) pick.push(o); });
+      if (!pick.length) { box.innerHTML = '<div class="note">Pas de photo de rue Mapillary tournée vers cette adresse. Utilisez le bouton Street View ci-dessus.</div>'; return; }
+      box.innerHTML = '<div class="phGrid">' + pick.map((o, i) => '<div class="ph" data-i="' + i + '"><img loading="lazy" alt="" src="' + esc(o.x.thumb_1024_url) + '"><span>' +
+        (o.x.captured_at ? new Date(o.x.captured_at).getFullYear() + ' · ' : '') + 'à ' + fmtDist(o.dist) + '</span></div>').join('') + '</div>' +
+        '<div class="note">Photos Mapillary (prises par des conducteurs). Touchez une photo pour l\'agrandir.</div>';
+      box.querySelectorAll('.ph').forEach(el => el.onclick = () => {
+        const o = pick[+el.dataset.i];
+        $('phBigImg').src = o.x.thumb_2048_url || o.x.thumb_1024_url;
+        $('phBigLink').href = 'https://www.mapillary.com/app/?pKey=' + o.x.id + '&focus=photo';
+        $('phBigInfo').textContent = (o.x.captured_at ? 'Photo de ' + new Date(o.x.captured_at).toLocaleDateString('fr-FR', { month:'long', year:'numeric' }) + ' · ' : '') + 'à ' + fmtDist(o.dist) + ' de l\'adresse';
+        show('phBig');
+      });
+    } catch(e){ if (my === ph.req) box.innerHTML = '<div class="msg err">Photos non chargées (pas de réseau ?).</div>'; }
+  }
+  $('phBigClose').onclick = () => { hide('phBig'); $('phBigImg').src = ''; };
+  $('phClose').onclick = $('phBack').onclick = () => openView(ph.back);
+  $('phGo').onclick = () => { const f = ph.onGo; ph.onGo = null; if (f) f(); };
+  window.addEventListener('resize', () => { if (!$('vPhotos').classList.contains('hidden')) drawSat(); });
+
   // ================= Calcul de route =================
   function buildBody(from, to, withAlt, withExtras, o){
     const t = Object.assign({}, defTruck, store.get('truck', {}));
@@ -1077,7 +1197,8 @@
   async function calc(){
     const my = ++calcId;
     openView('vPreview');
-    $('prevDest').innerHTML = endPt ? 'Vers : <b>' + esc(endPt.label) + '</b><br><a class="checkLink" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + endPt.lat + ',' + endPt.lng + '">📍 Vérifier ce point sur Google Maps</a>' : '';
+    $('prevDest').innerHTML = endPt ? 'Vers : <b>' + esc(endPt.label) + '</b><br><a class="checkLink" href="#" id="prevPhotos">📷 Voir l\'adresse (satellite, Street View, photos)</a>' : '';
+    if (endPt) $('prevPhotos').onclick = e => { e.preventDefault(); openPhotos(endPt, null); };
     { const p = store.get('paperMi', null); $('paperMi').value = p && endPt && p.label === endPt.label && p.mi ? p.mi : ''; }
     $('routeList').innerHTML = '<div class="loading">Calcul de la route camion…</div>';
     msg('routeMsg', ''); $('poiInfo').textContent = ''; hide('btnStart');
