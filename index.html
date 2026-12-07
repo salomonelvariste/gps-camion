@@ -455,7 +455,7 @@
                        iconSize:[60,60], iconAnchor:[30,30] });
   }
   const emo = e => L.divIcon({ className:'poi', html:e, iconSize:[28,28], iconAnchor:[14,14] });
-  let meMarker = null, myPos = null, myHeading = null, mySpeed = null, lastIconHeading = null;
+  let meMarker = null, myPos = null, myHeading = null, mySpeed = null, lastIconHeading = null, myAcc = 999;
   const poiLayer = L.layerGroup().addTo(map);
   const reportLayer = L.layerGroup().addTo(map);
   let routeLayers = [], startMarker = null, endMarker = null;
@@ -491,12 +491,14 @@
       if (err && err.code === 1) {
         watchId = null;
         showAlert('📍 Localisation refusée. Réglages iPhone › Confidentialité › Service de localisation › Safari : « Lorsque l\'app est active ».', 9000);
-      } else if (nav) $('navText').textContent = 'Signal GPS perdu…';
+      } else if (nav && Date.now() - (window.__lastFix || 0) > 15000) $('navText').textContent = 'Signal GPS perdu…';   // seulement si vraiment plus de position depuis 15 s
     }, { enableHighAccuracy:true, maximumAge:2000, timeout:20000 });
   }
   function onPos(p){
     const prev = myPos;
     myPos = [p.coords.latitude, p.coords.longitude];
+    window.__lastFix = Date.now();
+    myAcc = p.coords.accuracy || 999;
     mySpeed = (p.coords.speed != null && p.coords.speed >= 0) ? p.coords.speed : (mySpeed || 0);
     if (p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) myHeading = p.coords.heading;
     else if (prev && hav(prev, myPos) > 8) myHeading = bearing(prev, myPos);
@@ -1033,7 +1035,7 @@
       options: { vehicle_type: 'hgv', profile_params: { restrictions: restr } }
     };
     if (t.avoidTolls) body.options.avoid_features = ['tollways'];
-    if (withExtras) body.extra_info = ['tollways', 'waytype'];
+    if (withExtras) body.extra_info = ['tollways', 'waytype', 'waycategory'];
     if (withAlt) body.alternative_routes = { target_count: 3, share_factor: 0.6, weight_factor: 1.6 };
     body.preference = (o && o.pref) || 'recommended';      // recommended = conseillé, fastest = plus rapide, shortest = plus court
     if (o && o.avoid && o.avoid.length) body.options.avoid_polygons = { type:'MultiPolygon', coordinates: o.avoid.map(a => {
@@ -1065,10 +1067,10 @@
       const steps = [];
       (f.properties.segments || []).forEach(s => (s.steps || []).forEach(st => steps.push(st)));
       const ex = f.properties.extras || {};
-      const tw = ex.tollways, wty = ex.waytypes || ex.waytype;
+      const tw = ex.tollways, wty = ex.waytypes || ex.waytype, wcat = ex.waycategory;
       const toll = tw ? tw.values.some(v => v[2] === 1) : null;
       return { latlngs, steps, miles: f.properties.summary.distance || 0, secs: f.properties.summary.duration || 0,
-               toll, wt: wty ? wty.values : null, opt: o || {} };
+               toll, wt: wty ? wty.values : null, wc: wcat ? wcat.values : null, opt: o || {} };
     });
   }
   let calcId = 0;
@@ -1123,6 +1125,9 @@
       if (gap > 250) warn.push('⚠️ La route s\'arrête à ' + fmtDist(gap) + ' de l\'adresse (pas de route camion connue plus près).');
       if (dest.layer && ['street','locality','localadmin','county','region','postalcode','neighbourhood','borough'].indexOf(dest.layer) >= 0)
         warn.push('⚠️ Adresse approximative (rue ou ville seulement). Pour une livraison, mettez le numéro exact.');
+      { const r0 = routes[0], nP = r0.latlngs.length - 1;
+        const endSeg = (r0.wc || []).find(v => v[0] <= nP - 1 && v[1] >= nP);
+        if (endSeg && (endSeg[2] & 1)) warn.push('⚠️ La route finit sur une autoroute : l\'adresse est sans doute à côté, pas sur l\'autoroute. Vérifiez l\'entrée du dépôt sur Google Maps avant d\'arriver.'); }
       if (routes[0].banned.length) warn.push('⛔ Toutes les routes trouvées passent par une voie interdite aux camions. Suivez les panneaux « Trucks » / « No commercial vehicles ».');
       const dz = zoneAt(to);
       if (dz) warn.push('🏙️ Livraison en ville serrée (' + dz[0] + ') : rues étroites, voitures garées. Regardez l\'entrée camion sur Google Maps (Street View) avant d\'arriver.');
@@ -1339,8 +1344,8 @@
       const rank = { motorway:1, trunk:2, primary:3, secondary:4, tertiary:5 };
       const ws = (j.elements || []).map(e => ({ h:(e.tags.highway || '').replace('_link',''), v:parseMaxspeed(e.tags['maxspeed:hgv'] || e.tags.maxspeed) }))
         .filter(w => w.v && w.v >= 5 && w.v <= 85).sort((a, b) => (rank[a.h] || 9) - (rank[b.h] || 9));
-      lim.mph = ws.length ? ws[0].v : null;
-    } catch(e){ /* on garde l'ancienne valeur */ }
+      lim.mph = ws.length ? ws[0].v : null; lim.ok = myPos.slice();
+    } catch(e){ if (!lim.ok || hav(lim.ok, myPos) > 1500) lim.mph = null; }   // vieille valeur gardée seulement tout près
     lim.busy = false;
     if (nav) updateSpeed();
   }
@@ -1366,7 +1371,12 @@
     const from = Math.max(0, n.idx - 30), to = Math.min(pts.length - 2, n.idx + 600);
     for (let i = from; i <= to; i++) { const s = segDist(myPos, pts[i], pts[i+1]); if (s.d < best.d) best = { d:s.d, i, t:s.t }; }
     if (best.d > 300) for (let i = 0; i < pts.length - 1; i++) { const s = segDist(myPos, pts[i], pts[i+1]); if (s.d < best.d) best = { d:s.d, i, t:s.t }; }
-    if (best.d > 120) n.off++; else { n.off = 0; n.idx = best.i; }
+    // Hors route ? loin de la ligne, ou à côté mais dans l'autre sens ; on ignore un GPS imprécis (tunnel, grands immeubles)
+    const segB = bearing(pts[best.i], pts[Math.min(best.i + 1, pts.length - 1)]);
+    let dH = myHeading == null ? 0 : Math.abs(myHeading - segB); if (dH > 180) dH = 360 - dH;
+    const wrongWay = myHeading != null && (mySpeed || 0) > 3 && dH > 100;
+    const offNow = myAcc < 60 && (best.d > 120 || (best.d > 40 && wrongWay));
+    if (offNow) n.off++; else if (best.d <= 120) { n.off = 0; n.idx = best.i; }
     if (n.off >= 4 && !n.recalcing) { recalc(); return; }
 
     const segLen = n.cum[n.idx+1] - n.cum[n.idx];
@@ -1467,7 +1477,9 @@
     return r;
   }
   async function recalc(){
-    const n = nav; n.recalcing = true;
+    const n = nav;
+    if (Date.now() - (recalc.last || 0) < 15000) return;
+    recalc.last = Date.now(); n.recalcing = true;
     $('navArrow').textContent = '↻'; $('navDist').textContent = 'Nouvelle route…'; $('navText').textContent = '';
     speak('Nouvelle route en calcul.');
     try {

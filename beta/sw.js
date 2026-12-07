@@ -1,5 +1,5 @@
 // Mon GPS Camion — copie hors ligne de l'application et des cartes
-const APP = 'gps-app-v5';
+const APP = 'gps-app-v6';
 const MAP = 'gps-map-v1';
 
 self.addEventListener('install', e => {
