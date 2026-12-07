@@ -112,6 +112,10 @@
   .badge { display:inline-block; font-size:12px; font-weight:800; padding:3px 7px; border-radius:7px; margin-right:4px; }
   .badge.peage { background:#ffe7b3; color:#7a4b00; }
   .badge.nopeage { background:#dff5ea; color:#17603a; }
+  #vVoice .volRow { display:flex; align-items:center; gap:10px; margin-top:12px; }
+  #vVoice .volRow button { width:64px; height:64px; border-radius:16px; font-size:30px; font-weight:800; background:var(--gris); color:var(--texte); flex:none; }
+  #vVoice .volRow input[type=range] { flex:1; height:40px; accent-color:var(--bleuF); }
+  #volPct { text-align:center; font-size:30px; font-weight:800; margin-top:6px; }
   /* ----- Voir l'adresse (photos) ----- */
   #vPhotos { overflow-y:auto; }
   .btnBig.vert { background:var(--vert); color:#fff; }
@@ -189,6 +193,7 @@
 <div id="fabR">
   <button class="round" id="btnCenter" aria-label="Me centrer">◎</button>
   <button class="round" id="btnReport" aria-label="Signaler">⚠️</button>
+  <button class="round" id="btnVoice" aria-label="Voix">🔊</button>
 </div>
 <div id="speedBox" class="hidden">
   <div id="speedNow">0<small>mph</small></div>
@@ -266,6 +271,21 @@
   <div class="bar"><button id="phBigClose">✕ Fermer</button><a id="phBigLink" target="_blank" rel="noopener">Ouvrir en grand ↗</a></div>
   <img id="phBigImg" alt="">
   <div class="info" id="phBigInfo"></div>
+</div>
+
+<!-- Voix : couper, monter, baisser -->
+<div id="vVoice" class="sheet hidden">
+  <div class="grip"></div>
+  <div class="sheetHead"><h2>🔊 Voix du GPS</h2><button class="xbtn" id="voiceClose">✕</button></div>
+  <button class="btnBig" id="voiceMute"></button>
+  <div id="volPct"></div>
+  <div class="volRow">
+    <button id="volDown" aria-label="Baisser">−</button>
+    <input type="range" id="volRange" min="10" max="100" step="10">
+    <button id="volUp" aria-label="Monter">+</button>
+  </div>
+  <button class="btnBig grisB" id="voiceTest" style="margin-top:12px">▶ Tester la voix</button>
+  <div class="note">Sur iPhone, les boutons de volume sur le côté du téléphone montent ou baissent aussi la voix (pendant qu'elle parle).</div>
 </div>
 
 <!-- Aperçu des routes -->
@@ -457,18 +477,19 @@
 
   // ================= Voix =================
   let muted = store.get('muted', false);
+  let vol = store.get('vol', 1);
   function speak(t){
     if (muted || !('speechSynthesis' in window)) return;
     try {
       if (speechSynthesis.pending) speechSynthesis.cancel();   // évite une longue file, sans couper la phrase en cours
       const u = new SpeechSynthesisUtterance(t);
-      u.lang = 'fr-FR';
+      u.lang = 'fr-FR'; u.volume = vol;
       const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('fr'));
       if (v) u.voice = v;
       speechSynthesis.speak(u);
     } catch(e){}
   }
-  function updMute(){ $('btnMute').textContent = muted ? '🔇' : '🔊'; }
+  function updMute(){ const ic = muted ? '🔇' : (vol < 0.5 ? '🔉' : '🔊'); $('btnMute').textContent = ic; if ($('btnVoice')) $('btnVoice').textContent = ic; }
 
   // ================= Carte =================
   const map = L.map('map', { zoomControl:false, attributionControl:true }).setView([39.96, -82.99], 11);
@@ -517,7 +538,7 @@
   let nav = null, watchId = null, wakeLock = null;
 
   // ================= Vues =================
-  const views = ['vSearch','vPreview','vMenu','vReport','vTurns','vWelcome','vPhotos'];
+  const views = ['vSearch','vPreview','vMenu','vReport','vTurns','vWelcome','vPhotos','vVoice'];
   function openView(id){
     views.forEach(v => v === id ? show(v) : hide(v));
     const homeUI = !id && !nav;
@@ -1452,7 +1473,31 @@
     try { speechSynthesis.cancel(); } catch(e){}
     cancelRoute();
   };
-  $('btnMute').onclick = () => { muted = !muted; store.set('muted', muted); updMute(); if (muted) try { speechSynthesis.cancel(); } catch(e){} };
+  // ----- Voix : couper / volume (réglage gardé sur ce téléphone)
+  function updVoiceUI(){
+    $('voiceMute').textContent = muted ? '🔇 Voix coupée — toucher pour remettre' : '🔊 Voix active — toucher pour couper';
+    $('voiceMute').className = 'btnBig ' + (muted ? 'orange' : 'bleu');
+    $('volPct').textContent = muted ? 'Muet' : 'Volume ' + Math.round(vol * 100) + ' %';
+    $('volRange').value = Math.round(vol * 100);
+    updMute();
+  }
+  let voiceTimer = null, voiceBack = null;
+  function voiceTouch(){ clearTimeout(voiceTimer); if (nav) voiceTimer = setTimeout(() => { if (!$('vVoice').classList.contains('hidden')) closeVoice(); }, 8000); }
+  function openVoice(){
+    voiceBack = ['vSearch','vPreview','vMenu'].find(v => !$(v).classList.contains('hidden')) || null;
+    updVoiceUI(); openView('vVoice'); voiceTouch();
+  }
+  function closeVoice(){ clearTimeout(voiceTimer); openView(voiceBack); }
+  function setVol(v){ vol = Math.max(0.1, Math.min(1, Math.round(v * 10) / 10)); store.set('vol', vol); if (muted) { muted = false; store.set('muted', false); } updVoiceUI(); speak('Volume ' + Math.round(vol * 100) + ' pour cent'); voiceTouch(); }
+  $('btnMute').onclick = openVoice;
+  $('btnVoice').onclick = openVoice;
+  $('voiceClose').onclick = closeVoice;
+  $('voiceMute').onclick = () => { muted = !muted; store.set('muted', muted); if (muted) try { speechSynthesis.cancel(); } catch(e){} updVoiceUI(); if (!muted) speak('Voix activée.'); voiceTouch(); };
+  $('volDown').onclick = () => setVol(vol - 0.1);
+  $('volUp').onclick = () => setVol(vol + 0.1);
+  $('volRange').onchange = () => setVol($('volRange').value / 100);
+  $('voiceTest').onclick = () => { if (muted) { muted = false; store.set('muted', false); updVoiceUI(); } speak('Dans 2 miles, prenez la sortie à droite.'); voiceTouch(); };
+
 
   // Limite de vitesse : lue dans OpenStreetMap autour de la position (toutes les ~20 s ou 400 m)
   const lim = { mph:null, pos:null, t:0, busy:false };
