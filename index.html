@@ -313,6 +313,12 @@
     <div class="check"><input type="checkbox" id="showKey"> <span>Afficher la clé</span></div>
     <label>Photos de rue Mapillary (facultatif, gratuit) — clé « Client Token » sur <a href="https://www.mapillary.com/dashboard/developers" target="_blank" rel="noopener" style="color:#0a84c6">mapillary.com</a></label>
     <input type="password" id="mlyKey" placeholder="MLY|… (laisser vide si vous n'en avez pas)" autocomplete="off">
+    <label>Annonces des sorties sur longue route</label>
+    <div class="check"><input type="checkbox" id="exOn" checked> <span>🛣️ Prévenir avant la sortie quand la route est longue</span></div>
+    <div class="inline"><span>Si la route fait au moins</span><input type="number" id="exMin" inputmode="numeric"><span>miles</span></div>
+    <div class="inline" style="margin-top:8px"><span>1re annonce</span><input type="number" id="exD1" inputmode="decimal"><span>miles avant</span></div>
+    <div class="inline" style="margin-top:8px"><span>2e annonce</span><input type="number" id="exD2" inputmode="decimal"><span>miles avant</span></div>
+    <div class="note" style="margin-top:6px">Puis une dernière annonce au moment de prendre la sortie.</div>
     <label>Mode nuit</label>
     <select id="nightMode">
       <option value="auto">Automatique (le soir)</option>
@@ -575,6 +581,7 @@
   };
   function loadSet(){
     $('apiKey').value = store.get('key', '');
+    { const c = exitCfg(); $('exOn').checked = c.on; $('exMin').value = c.min; $('exD1').value = c.d1; $('exD2').value = c.d2; }
     $('mlyKey').value = store.get('mly', '');
     const o = Object.assign({}, defOpts, store.get('opts', {}));
     $('optCam').checked = o.cam; $('optWeigh').checked = o.weigh; $('optPolice').checked = o.police; $('optSpeed').checked = o.speed;
@@ -583,6 +590,8 @@
   $('showKey').onchange = () => $('apiKey').type = $('showKey').checked ? 'text' : 'password';
   $('btnSaveSet').onclick = () => {
     store.set('key', $('apiKey').value.trim());
+    { const num = (id, d) => { const v = parseFloat($(id).value); return isNaN(v) || v <= 0 ? d : v; };
+      store.set('exitAnn', { on:$('exOn').checked, min:num('exMin', 50), d1:num('exD1', 10), d2:num('exD2', 2) }); }
     store.set('mly', $('mlyKey').value.trim());
     store.set('opts', { cam:$('optCam').checked, weigh:$('optWeigh').checked, police:$('optPolice').checked, speed:$('optSpeed').checked });
     store.set('night', $('nightMode').value); isNight = null; applyNight();
@@ -1485,6 +1494,8 @@
     } else if (nav) nav.overSince = 0;
   }
 
+  const defExit = { on:true, min:50, d1:10, d2:2 };
+  function exitCfg(){ const c = Object.assign({}, defExit, store.get('exitAnn', {})); if (!(c.d1 > c.d2)) { const a = c.d1; c.d1 = Math.max(a, c.d2); c.d2 = Math.min(a, c.d2); } return c; }
   function navUpdate(){
     const n = nav; if (!n || !myPos) return;
     const pts = n.route.latlngs;
@@ -1525,10 +1536,29 @@
         $('navThen').style.top = ($('navTop').getBoundingClientRect().bottom - 16) + 'px';
         show('navThen');
       } else hide('navThen');
-      if (k !== n.stepK) { n.stepK = k; n.nearSaid = false; n.farSaid = false;
+      const ex = exitCfg();
+      if (k !== n.stepK) { n.stepK = k; n.nearSaid = false; n.farSaid = false; n.exSaid = {};
+        const wp = steps[k].way_points, segM = n.cum[Math.min(wp[1], n.cum.length-1)] - n.cum[Math.min(wp[0], n.cum.length-1)];
+        n.stepLong = ex.on && Math.max(segM, toTurn) >= ex.min * M_PER_MI;     // longue route sans virage (ex. 50 miles d'autoroute)
+        [ex.d1, ex.d2].forEach(d => { if (toTurn <= d * M_PER_MI + 300) n.exSaid[d] = true; });   // déjà plus près : pas d'annonce en retard
         if (toTurn > 600) { speak('Dans ' + sayDist(toTurn) + ', ' + next.instruction); n.farSaid = true; } }
-      if (!n.farSaid && toTurn > 1600 && toTurn < 2000) { speak('Dans ' + sayDist(toTurn) + ', ' + next.instruction); n.farSaid = true; }
-      if (!n.nearSaid && toTurn < 250) { speak(next.instruction); n.nearSaid = true; }
+      if (n.stepLong) {
+        // Annonces à 10 miles et à 2 miles (réglables), puis au moment de la sortie
+        [ex.d1, ex.d2].forEach(d => {
+          if (!n.exSaid[d] && toTurn <= d * M_PER_MI && toTurn > 0.4 * M_PER_MI) {
+            n.exSaid[d] = true; Object.keys(n.exSaid).forEach(x => { if (+x > d) n.exSaid[x] = true; });
+            const dTxt = (d % 1 ? String(d).replace('.', ',') : d) + ' mile' + (d >= 2 ? 's' : '');
+            speak('Attention. Dans ' + dTxt + ', ' + next.instruction);
+            showAlert('🛣️ Dans ' + dTxt + ' : ' + next.instruction, 12000, '#0a84c6');
+            if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch(e){}
+          }
+        });
+        const nowM = Math.max(250, (mySpeed || 0) * 12);                     // ~12 secondes avant, selon la vitesse
+        if (!n.nearSaid && toTurn < nowM) { speak('Maintenant, ' + next.instruction); showAlert('➡️ Maintenant : ' + next.instruction, 8000, '#2e9e5b'); n.nearSaid = true; }
+      } else {
+        if (!n.farSaid && toTurn > 1600 && toTurn < 2000) { speak('Dans ' + sayDist(toTurn) + ', ' + next.instruction); n.farSaid = true; }
+        if (!n.nearSaid && toTurn < 250) { speak(next.instruction); n.nearSaid = true; }
+      }
     }
 
     const secsLeft = n.route.secs * (remaining / (n.total || 1));
