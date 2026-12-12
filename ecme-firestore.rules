@@ -1,0 +1,200 @@
+rules_version = '2';
+// Application ouverte à plusieurs églises : chaque église a son espace fermé churches/{ch}/…
+// Rien d'une église n'est lisible ni modifiable depuis une autre église.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function em() { return signed() ? request.auth.token.get('email', '').lower() : ''; }
+
+    // Codes d'église : on ne peut lire un code que si on le connaît
+    match /chcodes/{code} {
+      allow get: if signed();
+      allow create: if signed() && request.auth.token.get('email_verified', false) == true
+        && get(/databases/$(database)/documents/churches/$(request.resource.data.cid)).data.owner == em();
+      allow delete: if signed() && get(/databases/$(database)/documents/churches/$(resource.data.cid)).data.owner == em();
+      allow update: if signed() && get(/databases/$(database)/documents/churches/$(resource.data.cid)).data.owner == em()
+        && request.resource.data.cid == resource.data.cid;
+    }
+    // Retrouver les églises dont on fait partie de la Direction
+    match /{path=**}/staff/{e} {
+      allow read: if signed() && request.auth.token.get('email_verified', false) == true && em() != '' && resource.data.email == em();
+    }
+
+    match /churches/{ch} {
+      allow get: if signed();
+      allow create: if signed() && request.auth.token.get('email_verified', false) == true && request.resource.data.owner == em();
+      allow update: if isSuper() && (request.resource.data.owner == resource.data.owner || exists(/databases/$(database)/documents/churches/$(ch)/staff/$(request.resource.data.owner)));
+      function chDoc() { return get(/databases/$(database)/documents/churches/$(ch)).data; }
+      function verified() { return signed() && request.auth.token.get('email_verified', false) == true; }
+      function isStaff() {
+        return verified() && (em() == chDoc().owner || exists(/databases/$(database)/documents/churches/$(ch)/staff/$(em())));
+      }
+      // Surintendant : gère l'équipe de la Direction et peut passer la responsabilité
+      function isSuper() {
+        return verified() && (em() == chDoc().owner ||
+          (exists(/databases/$(database)/documents/churches/$(ch)/staff/$(em())) && get(/databases/$(database)/documents/churches/$(ch)/staff/$(em())).data.get('role', '') == 'surintendant'));
+      }
+      function devPath() { return /databases/$(database)/documents/churches/$(ch)/devices/$(request.auth.uid); }
+      function isDevice() { return signed() && exists(devPath()); }
+      // Élève ou adulte connecté avec son code (classe → nom → code)
+      function sPath() { return /databases/$(database)/documents/churches/$(ch)/students/$(request.auth.uid); }
+      function isStu() { return signed() && exists(sPath()); }
+      function stuKids() {
+        return isStu() ? get(/databases/$(database)/documents/churches/$(ch)/kcodes/$(get(sPath()).data.key)).data.get('kids', []) : [];
+      }
+      // Moniteur ou secrétaire connecté avec son code
+      function myStaff() {
+        return isStu() ? get(/databases/$(database)/documents/churches/$(ch)/kcodes/$(get(sPath()).data.key)).data.get('staff', '') : '';
+      }
+      function staffDoc() { return get(/databases/$(database)/documents/churches/$(ch)/cstaff/$(myStaff())).data; }
+      function isCStaff(role, cls) { return myStaff() != '' && staffDoc().role == role && staffDoc().classId == cls; }
+      function inMyClass(cls) { return myStaff() != '' && staffDoc().classId == cls; }
+      function devKids() { return (isDevice() ? get(devPath()).data.get('kids', []) : []).concat(stuKids()); }
+      function gPath() { return /databases/$(database)/documents/churches/$(ch)/guardians/$(request.auth.uid); }
+      function isGuardian() { return signed() && exists(gPath()); }
+      function gKids() {
+        return isGuardian() ? get(/databases/$(database)/documents/churches/$(ch)/pcodes/$(get(gPath()).data.code)).data.get('kids', []) : [];
+      }
+      function member() { return isStaff() || isDevice() || isGuardian() || isStu(); }
+      function mine(k) { return k in devKids() || k in gKids(); }
+
+      // La Direction lit et écrit tout le contenu de l'école
+      match /{col}/{id} {
+        allow read, write: if isStaff() && col in ['items', 'books', 'courses', 'exams', 'classes', 'settings', 'media', 'kids', 'subs', 'quizres', 'reads', 'notifs', 'certs', 'msgs', 'pcodes', 'chat', 'roster', 'kcodes', 'cstaff', 'reports', 'evals', 'recs', 'xlate'];
+        // Le contenu des cours est lisible par les élèves et les parents
+        allow read: if member() && col in ['items', 'books', 'courses', 'exams', 'classes', 'settings'];
+      }
+      match /media/{id} {
+        allow read: if member();
+        allow create: if isDevice() || isStu();
+      }
+      // Liste publique des classes et des noms (pour choisir son nom avant d'entrer son code)
+      match /classes/{id} {
+        allow read: if signed();
+      }
+      match /roster/{k} {
+        allow read: if signed();
+      }
+      // Codes des élèves : la clé est « id de l'élève + code » ; on ne peut lire que si on connaît le code
+      match /kcodes/{key} {
+        allow get: if signed();
+      }
+      // Moniteurs et secrétaires de chaque classe (noms visibles pour choisir son nom)
+      match /cstaff/{id} {
+        allow read: if signed();
+      }
+      // Rapports de classe (secrétaire) : présence, Bibles, offrandes, Chants d'Espérance
+      match /reports/{id} {
+        allow read: if inMyClass(resource.data.classId);
+        allow create, update: if isCStaff('secretaire', request.resource.data.classId);
+      }
+      // Évaluations et récitations (moniteur)
+      match /evals/{id} {
+        allow read: if inMyClass(resource.data.classId);
+        allow create, update: if isCStaff('moniteur', request.resource.data.classId);
+      }
+      // Note de récitation de chaque personne (copie privée, visible par la personne et ses parents)
+      match /recs/{id} {
+        allow read: if resource.data.kidId in devKids() || resource.data.kidId in gKids() || inMyClass(resource.data.classId);
+        allow create, update: if isCStaff('moniteur', request.resource.data.classId);
+        allow delete: if isCStaff('moniteur', resource.data.classId);
+      }
+      match /students/{u} {
+        allow get: if signed() && request.auth.uid == u;
+        allow create, update: if signed() && request.auth.uid == u && request.resource.data.keys().hasOnly(['key', 'at'])
+          && exists(/databases/$(database)/documents/churches/$(ch)/kcodes/$(request.resource.data.key));
+        allow delete: if (signed() && request.auth.uid == u) || isStaff();
+      }
+      // Discussions de chaque classe
+      match /chat/{id} {
+        allow read: if member();
+        allow create: if request.resource.data.text is string && request.resource.data.text.size() < 3000 && (
+          (isStaff() && request.resource.data.by == 'dir') ||
+          (request.resource.data.by == 'eleve' && request.resource.data.kidId in devKids()
+            && request.resource.data.cls == get(/databases/$(database)/documents/churches/$(ch)/roster/$(request.resource.data.kidId)).data.classId));
+        allow delete: if isStaff() || (resource.data.by == 'eleve' && resource.data.kidId in devKids());
+      }
+      // Fiche de l'élève : seulement ses tablettes et ses parents
+      match /kids/{kid} {
+        allow get: if mine(kid);
+        allow update: if kid in devKids() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pin', 'lang']);
+      }
+      // Devoirs remis : l'élève remet, la Direction corrige
+      match /subs/{id} {
+        allow read: if mine(resource.data.kidId);
+        allow create: if request.resource.data.kidId in devKids() && request.resource.data.get('status', '') != 'corrige';
+        allow update: if resource.data.kidId in devKids() && request.resource.data.kidId in devKids()
+          && resource.data.get('status', '') != 'corrige' && request.resource.data.get('status', '') != 'corrige';
+      }
+      match /quizres/{id} {
+        allow read: if mine(resource.data.kid);
+        allow create, update: if request.resource.data.kid in devKids();
+      }
+      match /reads/{kid} {
+        allow get: if mine(kid);
+        allow create, update: if kid in devKids();
+      }
+      match /notifs/{id} {
+        allow read: if mine(resource.data.kidId);
+        allow create: if request.resource.data.kidId in devKids();
+      }
+      match /certs/{id} {
+        allow read: if mine(resource.data.kid);
+      }
+      // Commentaires et réclamations des parents
+      // Messagerie : les parents, et aussi chaque élève ou adulte, écrivent à la Direction
+      match /msgs/{id} {
+        allow read: if resource.data.kidId in gKids() || (resource.data.kidId in devKids() && resource.data.get('aud', '') == 'eleve');
+        allow create: if request.resource.data.text is string && request.resource.data.text.size() < 4000 && (
+          (request.resource.data.kidId in gKids() && request.resource.data.from == 'parent') ||
+          (request.resource.data.kidId in devKids() && request.resource.data.from == 'eleve' && request.resource.data.aud == 'eleve'));
+        allow update: if (resource.data.kidId in gKids() || (resource.data.kidId in devKids() && resource.data.get('aud', '') == 'eleve'))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'last', 'seenAt']);
+      }
+      // Traductions (créole, espagnol) partagées
+      match /xlate/{id} {
+        allow read, create, update: if member();
+      }
+      // Codes des parents : on ne peut lire un code que si on le connaît
+      match /pcodes/{code} {
+        allow get: if signed();
+      }
+      match /guardians/{u} {
+        allow get: if signed() && request.auth.uid == u;
+        allow create: if signed() && request.auth.uid == u && request.resource.data.keys().hasOnly(['code', 'at'])
+          && exists(/databases/$(database)/documents/churches/$(ch)/pcodes/$(request.resource.data.code));
+        allow delete: if (signed() && request.auth.uid == u) || isStaff();
+        allow read: if isStaff();
+      }
+      // Membres de la Direction
+      match /staff/{email} {
+        allow get: if signed() && em() == email;
+        allow read: if isStaff();
+        allow write: if isSuper();
+        // à la création de l'église, le créateur s'inscrit lui-même comme surintendant
+        allow create: if verified() && email == em() && chDoc().owner == em() && request.resource.data.role == 'surintendant';
+      }
+      // Demandes d'accès des tablettes
+      match /requests/{u} {
+        allow create, update: if signed() && request.auth.uid == u
+          && request.resource.data.keys().hasOnly(['name', 'at']) && request.resource.data.name is string && request.resource.data.name.size() < 60;
+        allow get: if signed() && request.auth.uid == u;
+        allow read, delete: if isStaff();
+      }
+      // Tablettes approuvées (reliées à leurs élèves)
+      match /devices/{u} {
+        allow get: if signed() && request.auth.uid == u;
+        allow read, write: if isStaff();
+        // une tablette déjà approuvée reste approuvée après la déconnexion de la Direction
+        allow create: if signed() && request.auth.uid == u
+          && exists(/databases/$(database)/documents/churches/$(ch)/resume/$(request.resource.data.token))
+          && get(/databases/$(database)/documents/churches/$(ch)/resume/$(request.resource.data.token)).data.exp > request.time.toMillis()
+          && request.resource.data.kids == get(/databases/$(database)/documents/churches/$(ch)/resume/$(request.resource.data.token)).data.kids;
+      }
+      match /resume/{tok} {
+        allow create: if isStaff();
+        allow get, delete: if signed();
+      }
+    }
+  }
+}

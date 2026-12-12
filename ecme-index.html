@@ -264,8 +264,7 @@ function head(){return `<div class="row hdr" style="flex-wrap:nowrap"><svg width
 <div><h1>${t('title')}</h1><div class="mu">${FB.church()?'⛪ '+esc(FB.church().name):t('sub')}</div></div>
 ${S.view==='kid'&&!S.asParent?'':`<select data-nox data-chg="lang" aria-label="Langue / Language" style="margin-left:auto;width:auto;padding:6px;background:var(--card)">${LANGS.map(([v,n])=>`<option value="${v}" ${ulang===v?'selected':''}>${v.toUpperCase()}</option>`).join('')}</select>`}</div>`}
 
-function render(){
-  const a=$('app');let h=head();
+function render(){setTimeout(markSeen,400);   const a=$('app');let h=head();
   if(S.msg)h+=`<div class="card" style="border-color:var(--ac)"><b>${esc(S.msg)}</b></div>`;
   if(S.busy)h+=`<p class="mu">${esc(S.busy)}</p>`;
   if(!S.authReady){a.innerHTML=h+(S.slow?`<div class="card"><p>${lang==='en'?'Loading is taking long. Check the Internet, then reload.':'Le chargement prend du temps. Vérifiez Internet, puis rechargez.'}</p><a class="b" href="./?r=${Date.now()}">↻ ${lang==='en'?'Reload':'Recharger'}</a></div>`:`<p class="mu">…</p>`);return}
@@ -309,7 +308,8 @@ function menuize(root){
   uiX(dr);
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-menu]')){openDr(true);return}if(e.target.id==='ov'){openDr(false);return}if(drOpen&&e.target.closest('#dr [data-act]'))setTimeout(()=>{openDr(false);scrollTo({top:0})},0)},true);
-const typing=()=>{const ae=document.activeElement;return ae&&$('app').contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&!ae.dataset.chg};
+const typing=()=>{const ae=document.activeElement;if(ae&&$('app').contains(ae)&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&!ae.dataset.chg)return true;return formDirty()};
+const formDirty=()=>['ctitle','cbody','btitle','btext','bbody','bauthor','ntitle','nbody','gtext','gsubj','ktext','ksubj','etitle','cmsg','kname','pclabel'].some(id=>{const e=$(id);return e&&$('app').contains(e)&&e.value&&e.value.trim()})||['__cours','__book'].some(k=>(S.files[k]||[]).length);
 function soft(){if(S.isParent&&S.kids.length)syncRoster();if(typing()||$('modal').classList.contains('open')){S.pending=true;return}S.pending=false;render()}
 setInterval(()=>{if(S.pending&&!typing()&&!$('modal').classList.contains('open')){S.pending=false;render()}},1500);
 const pendingDev=()=>(S.requests||[]).filter(r=>!(S.devices||[]).find(d=>d.id===r.id)).length;
@@ -464,7 +464,7 @@ function kidView(){
   let h=(S.asParent?`<div class="card" style="border-color:var(--ac);background:var(--soft)"><b>👀 ${lang==='en'?'Parent view — you are in '+esc(k.name)+'’s space':'Vue parent — vous êtes dans l’espace de '+esc(k.name)}</b><div class="row" style="margin-top:8px">${S.kids.filter(x=>x.id!==k.id).map(x=>`<button class="g" data-act="pview" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')}<button class="b" data-act="backparent">${lang==='en'?'← Parents’ area':'← Espace Parents'}</button></div></div>`:'')+
   `<div class="row" style="justify-content:space-between;margin-top:12px"><h2 style="margin:0">${S.asParent?esc(k.name):t('hello')+' <span class="gold">'+esc(k.name)+'</span> !'}</h2>${S.asParent?'':FB.st().stuKid===k.id?`<button class="g" data-act="stuout">↩ ${lang==='en'?'Sign out':'Sortir'}</button>`:`<button class="g" data-act="home">${t('change')}</button>`}</div>
   <div class="tabs">${[['knotif','🔔 '+(kUnread(k)||'')],['cours',t('cours')+(S.courses.filter(c=>forKid(c,k.id)&&released(c)&&!isRead(k.id,'c',c.id)).length?` (${S.courses.filter(c=>forKid(c,k.id)&&released(c)&&!isRead(k.id,'c',c.id)).length})`:'')],['devoirs',t('devoirs')+` (${todo.length+btodo.length})`],['bible',t('bible')],['livres',t('livres')],['exams',t('exams')+(S.exams.filter(e=>forKid(e,k.id)&&!qRes(e.id,k.id)&&!(e.date>today())).length?` (${S.exams.filter(e=>forKid(e,k.id)&&!qRes(e.id,k.id)&&!(e.date>today())).length})`:'')],['quiz',t('quiz')+(qTodo(k).length?` (${qTodo(k).length})`:'')],['rendus',t('rendus')],['etoiles',t('grades')],['chat',(lang==='en'?'Class discussion':'Discussion de la classe')+(kChatNew(k)?` (${kChatNew(k)})`:'')],['kmsg',(lang==='en'?'Write to the Direction':'Écrire à la Direction')+(kMsgNew(k)?` (${kMsgNew(k)})`:'')]].map(([v,l])=>`<button class="${tb===v?'on':''}" data-act="tab" data-v="${v}">${l}</button>`).join('')}</div>`;
-  h+=reminderCard(k,false);
+     drLoad(k.id);h+=reminderCard(k,false)+moreReminders(k);
   if(tb==='cours')h+=coursView(k);
   if(tb==='devoirs'){
     h+=btodo.map(it=>`<div class="card"><span class="tag">${t('bible')}</span><h3 style="margin-top:6px">${esc(L(it,'title'))}</h3>${it.body?`<div class="box">${esc(L(it,'body'))}</div>`:''}<p><button class="b" data-act="gobible" data-b="${+it.b}" data-c="${+it.c}">📖 ${t('readthis')} ${esc(bname(it.b,k.lang||lang))} ${+it.c}</button></p></div>`).join('');
@@ -474,7 +474,7 @@ function kidView(){
   if(tb==='bible')h+=bibleView(k);
   if(tb==='livres')h+=books.map(b=>bookCard(b,k)).join('')||`<div class="card"><p class="mu">${t('nobook')}</p></div>`;
   if(tb==='rendus')h+=mine.map(s=>{const ref=S.items.find(i=>i.id===s.ref)||S.books.find(b=>b.id===s.ref);if(!ref)return '';
-    return `<div class="card">${s.status==='corrige'?`<span class="tag ok">${t('checked')}</span>`:`<span class="tag">${t('waiting')}</span>`}<span class="tag">${s.kind==='livre'?t('livres'):t('homework')}</span><h3 style="margin-top:6px">${esc(L(ref,'title'))}</h3>
+    return `<div class="card">${s.status==='corrige'?`<span class="tag ok">${t('checked')}</span>`:`<span class="tag">${t('waiting')}</span>`}<span class="tag">${s.kind==='livre'?t('livres'):t('homework')}</span><h3 style="margin-top:6px">${esc(L(ref,'title'))}</h3>${tick(s.at,s.seenAt||(s.status==='corrige'?s.gradedAt||1:0),true)}
     ${s.text?`<div class="box">${esc(s.text)}</div>`:''}${thumbs(s.photos)}
     ${s.status==='corrige'?`<p class="row" style="gap:8px">${starSvg(letterColor(letterOf(subGrade(s))),28)}<b style="font-size:20px">${subGrade(s)}/100</b> ${gradeBadge(subGrade(s))}</p><p><b>${t('note')} :</b> ${esc((s.noteTr&&s.noteTr[lang])||s.note||'👍')}</p>`:''}</div>`}).join('')||`<div class="card"><p class="mu">${t('empty_rendus')}</p></div>`;
   if(tb==='exams')h+=kidExams(k);
@@ -530,9 +530,8 @@ function workCard(it,k){
 function bookCard(b,k){
   const s=subOf(b.id,k.id);
   return `<div class="card"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><div class="cover">${esc((L(b,'title')||'?')[0])}</div><div><h3>${esc(L(b,'title'))}</h3>${b.author?`<div class="mu">${esc(b.author)}</div>`:''}<p>${esc(L(b,'body'))}</p>${b.file?`<button class="g" data-act="openfile" data-id="${esc(b.file)}">${t('openbook')}</button>`:''}</div></div>
-  ${thumbs(b.photos)}${explainBlock(b,S.asParent?lang:baseOf(k.lang||lang),true)}
-  ${b.text?`<details><summary class="mu" style="cursor:pointer;margin-top:8px">${t('openbook')}</summary><div class="box">${esc(L(b,'text'))}</div></details>`:''}
-  ${s?`<p><span class="tag ${s.status==='corrige'?'ok':''}">${s.status==='corrige'?t('checked'):t('waiting')}</span></p>`:form(b.id,'livre')}</div>`;
+  ${b.text?`<h3 style="margin-top:12px">📖 ${lang==='en'?'Text of the book':'Texte du livre'}</h3><div class="box" style="font-size:17px;line-height:1.6">${esc(L(b,'text'))}</div>`:thumbs(b.photos)}${explainBlock(b,S.asParent?lang:baseOf(k.lang||lang),true)}
+  ${s?`<p><span class="tag ${s.status==='corrige'?'ok':''}">${s.status==='corrige'?t('checked'):t('waiting')}</span></p>${tick(s.at,s.seenAt||(s.status==='corrige'?1:0),true)}`:form(b.id,'livre')}</div>`;
 }
 
 function explainBlock(b,l,showListen){let e=b.explain&&(b.explain[l]||b.explain.en);if(e&&isX())e=XJ(e);if(!e)return '';
@@ -558,7 +557,8 @@ function parentView(){
   let h=`<div class="row" style="justify-content:space-between;margin-top:12px"><h2 style="margin:0">${t('parents')}</h2><span class="row" style="gap:6px">${S.isDevice?`<button class="g" data-act="home">${t('home')}</button>`:''}<button class="g" data-act="logoutq">🚪 ${lang==='en'?'Sign out':'Se déconnecter'}</button></span></div><div class="mu">🏫 ${esc(FB.email()||'')}</div>
   <div class="row" style="margin-top:10px;flex-wrap:nowrap"><select id="pvsel" aria-label="Élève" style="flex:1"><option value="">${lang==='en'?'Open a student’s space…':'Entrer dans l’espace d’un élève…'}</option>${S.kids.filter(kInF).map(k=>`<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('')}</select><button class="g" data-act="pviewsel">${t('enter')}</button></div>${(S.classes||[]).length?`<div class="row" style="margin-top:8px;flex-wrap:nowrap"><span class="mu">🏫 ${lang==='en'?'Show':'Afficher'}</span>${clsSelect('fcls',S.fcls||'','fcls')}</div>`:''}
   <div class="tabs">${[['notifs','🔔 '+(unread()?unread():'')],['msgs','✉️ '+(openThreads()?openThreads():'')],['chat',(lang==='en'?'Class discussions':'Discussions des classes')],['rapports',(lang==='en'?'Class reports':'Rapports des classes')+(newRep('')?` (${newRep('')})`:'')],['cours',t('cours')],['donner',t('give')],['livres',t('livres')],['corr',t('corr')+` (${pend})`],['bible',t('bible')],['exams',t('exams')],['notes',t('bulletin')],['arch','🗂 '+(lang==='en'?'Archives':'Archives')],['certs','🏅 '+(lang==='en'?'Certificates':'Certificats')],['enfants',lang==='en'?'Students':'Élèves'],['reg',t('reglages')+(pendingDev()?' 🔴':'')]].map(([v,l])=>`<button class="${tb===v?'on':''}" data-act="ptab" data-v="${v}">${l}</button>`).join('')}</div>`;
-  if(tb==='notifs')h+=notifView();
+     h+=courseAlerts();
+   if(tb==='notifs')h+=notifView();
   if(tb==='msgs')h+=msgsAdmin();
   if(tb==='rapports')h+=dirReports();
   if(tb==='chat'){const lp=[...(S.chat||[])].sort((a,b)=>b.at-a.at)[0];const c=S.dcls||S.fcls||(lp&&lp.cls)||(sortedCls()[0]||{}).id||'';h+=`<div class="card"><label class="l" for="dcls" style="margin-top:0">${lang==='en'?'Class':'Classe'}</label><select id="dcls" data-chg="dcls">${sortedCls().map(x=>`<option value="${esc(x.id)}" ${x.id===c?'selected':''}>${esc(x.name)} (${+x.min}–${x.max>=99?'+':+x.max}) · ${(S.chat||[]).filter(p=>p.cls===x.id&&!p.parent).length}</option>`).join('')}</select></div>`+(c?chatView(c,null):'')}
@@ -651,7 +651,8 @@ function coursForm(){const en=lang==='en';
   <div id="cmb" style="display:none"><label class="l" for="cmonth">${en?'Month':'Mois'}</label><input type="month" id="cmonth" data-chg="cplan" value="${defMonth()}"></div>
   <div id="cplan" class="consigne">${planHTML(nextStart(),1)}</div>
   <div class="l">${en?'For which child(ren)?':'Pour quel(s) élève(s) ?'}</div>${kidChecks('cto','all')}
-  <label class="l" for="cbody">${en?'Your lesson (your ideas, verses, examples)':'Votre cours (vos idées, versets, exemples)'}</label><textarea id="cbody" style="min-height:160px" placeholder="${en?'Write your lesson here, or just a few ideas…':'Écrivez votre cours ici, ou seulement quelques idées : l’IA le complète en gardant vos idées.'}"></textarea>
+  ${S.assets&&S.sample?`<div class="l">📷 ${en?'Lesson from a book or a notebook (photos of the pages)':'Cours tiré d’un livre ou d’un cahier (photos des pages)'}</div><div class="row"><button class="g" data-act="cam" data-id="__cours">${t('takephoto')}</button><button class="g" data-act="pick2" data-id="__cours">${t('pickphoto')}</button></div>${(S.files.__cours||[]).length?`<div class="thumbs">${S.files.__cours.map((x,i)=>`<img alt="page ${i+1}" src="${x.url}" data-act="rmfile" data-id="__cours" data-i="${i}">`).join('')}</div><p class="mu">${S.files.__cours.length} photo(s) · ${en?'in the order of the pages · tap one to remove it':'dans l’ordre des pages · touchez-en une pour l’enlever'}</p><button class="b" data-act="trxpages" data-id="__cours" data-to="cbody">✍️ ${en?'Type the text of the photos':'Taper le texte des photos'}</button><p class="mu">${en?'The AI types the pages into the box below, without page numbers, logos or dashes. Read it again, then publish: each student of the class gets it typed.':'L’IA tape les pages dans la case ci-dessous, sans numéros de page, logos ni tirets. Relisez, puis publiez : chaque élève de la classe le reçoit tapé.'}</p>`:''}`:''}
+   <label class="l" for="cbody">${en?'Your lesson (your ideas, verses, examples)':'Votre cours (vos idées, versets, exemples)'}</label><textarea id="cbody" style="min-height:160px" placeholder="${en?'Write your lesson here, or just a few ideas…':'Écrivez votre cours ici, ou seulement quelques idées : l’IA le complète en gardant vos idées.'}"></textarea>
   <div class="l">${en?'Bible reading (optional)':'Lecture biblique liée (facultatif)'}</div>
   <div class="row" style="flex-wrap:nowrap"><select id="cbb" style="flex:2" aria-label="Livre"><option value="">—</option>${BFR.map((n,i)=>`<option value="${i+1}">${esc(bname(i+1,lang))}</option>`).join('')}</select><input type="text" id="cbc" inputmode="numeric" placeholder="${en?'Chapter':'Chapitre'}" style="flex:1" aria-label="Chapitre"></div>
   ${S.books.length?`<div class="l">${en?'Linked books (optional)':'Livres liés (facultatif)'}</div><div class="row">${S.books.map(b=>`<label class="g" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="cbk" value="${esc(b.id)}" style="width:20px;height:20px">${esc(b.title)}</label>`).join('')}</div>`:''}
@@ -692,9 +693,9 @@ function bookForm(){
   <label class="l" for="bauthor">${lang==='en'?'Author':'Auteur'}</label><input type="text" id="bauthor">
   <div class="l">${lang==='en'?'For which child(ren)?':'Pour quel(s) élève(s) ?'}</div>${kidChecks('bto','all')}<p class="mu">${lang==='en'?'Uncheck the children who should not get this book.':'Décochez les enfants qui ne doivent pas recevoir ce livre (chaque enfant peut avoir son propre livre).'}</p>
   <label class="l" for="bbody">${lang==='en'?'Your note (what is good in this passage, what to do)':'Votre mot (ce qui est bon dans ce passage, ce que l’enfant doit faire)'}</label><textarea id="bbody" style="min-height:70px" placeholder="Ex. Lis les chapitres 1 à 3 et explique ce que tu as appris."></textarea>
-  <label class="l" for="btext">${lang==='en'?'Book text (optional, paste it here)':'Texte du livre (facultatif, collez-le ici)'}</label><textarea id="btext" style="min-height:70px"></textarea>
+  <label class="l" for="btext">${lang==='en'?'Book text (typed from the photos, or pasted here)':'Texte du livre (tapé depuis les photos, ou collé ici)'}</label><textarea id="btext" style="min-height:120px"></textarea>
   ${S.assets?`<div class="l">${lang==='en'?'Photos of the pages':'Photos des pages du livre'}</div><div class="row"><button class="g" data-act="cam" data-id="__book">${t('takephoto')}</button><button class="g" data-act="pick2" data-id="__book">${t('pickphoto')}</button></div>
-  ${(S.files.__book||[]).length?`<div class="thumbs">${S.files.__book.map((x,i)=>`<img alt="page ${i+1}" src="${x.url}" data-act="rmfile" data-id="__book" data-i="${i}">`).join('')}</div><p class="mu">${S.files.__book.length} photo(s) · ${lang==='en'?'tap to remove':'touchez une photo pour l’enlever'}</p>`:''}`:''}
+  ${(S.files.__book||[]).length?`<div class="thumbs">${S.files.__book.map((x,i)=>`<img alt="page ${i+1}" src="${x.url}" data-act="rmfile" data-id="__book" data-i="${i}">`).join('')}</div><p class="mu">${S.files.__book.length} photo(s) · ${lang==='en'?'tap to remove':'touchez une photo pour l’enlever'}</p>${S.sample?`<button class="b" data-act="trxpages" data-id="__book" data-to="btext">✍️ ${lang==='en'?'Type the text of the photos':'Taper le texte des photos'}</button><p class="mu">${lang==='en'?'The AI types each page in order, without page numbers, logos or dashes. The students will read this typed text.':'L’IA tape chaque page dans l’ordre, sans numéros de page, logos ni tirets. Les élèves liront ce texte tapé.'}</p>`:''}`:''}`:''}
   ${S.sample?`<label class="row" style="margin-top:12px;gap:10px;font-weight:600"><input type="checkbox" id="bexpl" checked style="width:22px;height:22px">${lang==='en'?'✨ Prepare an explanation and a quiz for the children (AI reads the photos / PDF)':'✨ Préparer une explication et un quiz pour les enfants (l’IA lit les photos / le PDF)'}</label><p class="mu">${lang==='en'?'A simple summary, the lessons and a few questions, in English for the children and in French for you.':'Un résumé simple, les leçons et quelques questions — en anglais pour les enfants, en français pour vous. Adapté à l’âge des enfants choisis.'}</p>`:''}
   ${S.assets?`<div class="row" style="margin-top:8px"><button class="g" data-act="bookfile">${lang==='en'?'📎 Attach PDF or photo of the book':'📎 Joindre le PDF du livre'}</button>${f?`<span class="good">${esc(f.name)}</span>`:''}</div>`:''}
   <p><button class="b" data-act="savebook">${lang==='en'?'Add the book':'Ajouter le livre'}</button></p></div>`;
@@ -1004,7 +1005,7 @@ const KINDS={commentaire:['Commentaire','Comment'],reclamation:['Réclamation','
 const STAT={ouvert:['En attente','Waiting'],repondu:['Répondu','Answered'],regle:['Réglé','Solved']};
 function threadHTML(r,parent){const en=lang==='en';
   const rep=(S.msgs||[]).filter(x=>x.thread===r.id).sort((a,b)=>a.at-b.at);
-  const bub=x=>`<div class="${x.from==='parent'||x.from==='eleve'?'box':'tr'}" style="margin:6px 0"><div class="mu">${x.from==='eleve'?'🎓 '+esc(x.name||''):x.from==='parent'?'👪 '+esc(x.name||(en?'Parent':'Parent')):'🏫 '+esc(x.name||'Direction')} · ${fmtTs(x.at)}</div><div style="white-space:pre-wrap">${esc(x.text)}</div></div>`;
+  const bub=x=>`<div class="${x.from==='parent'||x.from==='eleve'?'box':'tr'}" style="margin:6px 0"><div class="mu">${x.from==='eleve'?'🎓 '+esc(x.name||''):x.from==='parent'?'👪 '+esc(x.name||(en?'Parent':'Parent')):'🏫 '+esc(x.name||'Direction')} · ${fmtTs(x.at)}</div><div style="white-space:pre-wrap">${esc(x.text)}</div>${(parent?x.from==='parent':x.from==='direction')?tick(0,x.seenAt,parent):''}</div>`;
   return `<div class="card"><span class="tag ${r.kind==='reclamation'?'late':''}">${KINDS[r.kind]?KINDS[r.kind][en?1:0]:esc(r.kind)}</span><span class="tag ${r.status==='ouvert'?'late':'ok'}">${(STAT[r.status]||STAT.ouvert)[en?1:0]}</span>${parent?'':`<span class="mu">${r.aud==='eleve'?'🎓 ':'👪 '}${esc(kidBy(r.kidId)?.name||'?')}${r.aud==='eleve'?'':(en?' (parent)':' (parent)')}</span>`}
   <h3 style="margin-top:6px">${esc(r.subject||'—')}</h3>${bub(r)}${rep.map(bub).join('')}
   ${r.status==='regle'&&parent?'':`<label class="l" for="rp_${esc(r.id)}">${en?'Answer':'Répondre'}</label><textarea id="rp_${esc(r.id)}" style="min-height:70px"></textarea>
@@ -1156,6 +1157,77 @@ function remMsg(k,par,l){const key=remKey(k,par);let c=null;try{c=JSON.parse(loc
     S.sample(`You write a short, warm reminder for a church school app (ECME). ${par?`Write to the parent of ${k.name} (${age}), politely asking them to help their child finish this homework.`:`Write to the student ${k.name} (${age}), encouraging them kindly to do their homework, in words suited to their age.`} Homework: ${list}. Today is ${today()}. Maximum 2 short sentences, no greeting line, no emojis except one at most, gentle Christian tone (you may mention God's help), in ${ln}. Reply with the message only.`,{modelTier:'quick'})
       .then(r=>{const m=(r.text||'').trim().slice(0,400);if(m){try{localStorage.setItem(key,JSON.stringify({ids,m}))}catch(e){}}soft()}).catch(()=>{}).finally(()=>{delete S['remBusy'+key]})}
   return null}
+/* ---------- PHOTOS -> TEXTE : l'IA tape la page, puis on nettoie ---------- */
+const TRX=`You are a careful typist. Type out the MAIN TEXT of this photographed page exactly as it is written, word for word, in its original language. Never translate, summarize, correct the author or add anything.
+Leave out everything that is not the main text: page numbers, running headers and footers (book title or chapter name repeated at the top or bottom of the page), logos, watermarks, stamps, decorative lines, dashes or dots, bullets drawn as decoration, and the publisher's marks.
+If a word is cut with a hyphen at the end of a line, write the whole word. Join the lines of one paragraph into one line. Put an empty line between paragraphs. Keep titles and subtitles on their own line. Keep Bible references, verse numbers that belong to the text, and real lists.
+If a word is hard to read, choose the most likely word from the sentence; never write symbols, question marks or placeholders instead.
+Answer with the typed text only, with no comment and no markdown. If the photo shows no readable text, answer exactly: ##NONE`;
+function cleanLines(t){t=String(t||'').replace(/\r/g,'').replace(/^```[a-z]*\n?|```$/gm,'').replace(/\*\*(.+?)\*\*/g,'$1').replace(/^#{1,6}\s+/gm,'');
+  const out=[];for(let x of t.split('\n')){x=x.replace(/[ \t]+/g,' ').trim();
+    if(/^##NONE$/i.test(x))continue;
+    if(x&&/^[-–—_=*•·.~|\\\/#+<>°■□▪►▶➤◆◇○●✓✔]+$/.test(x))continue;
+    if(/^(page|p\.|pág\.?|paj)?\s*[-–—(]*\s*(\d{1,4}|[ivxlcdm]{1,7})\s*[-–—)]*$/i.test(x))continue;
+    if(/^\d{1,4}\s*(\/|of|sur|de)\s*\d{1,4}$/i.test(x))continue;
+    x=x.replace(/^[•·▪■□►▶➤✓✔◆◇○●]+\s*/,'');
+    out.push(x)}
+  while(out.length&&!out[0])out.shift();while(out.length&&!out[out.length-1])out.pop();return out}
+function joinLines(ls){let r=ls.join('\n');
+  r=r.replace(/(\p{L})[-­‐]\n(\p{Ll})/gu,'$1$2');
+  r=r.replace(/([^\n.!?:;»"”)\]])\n(?=\p{Ll})/gu,'$1 ');
+  return r.replace(/\n{3,}/g,'\n\n').replace(/ +([,.;:!?])/g,'$1').trim()}
+const cleanTxt=t=>joinLines(cleanLines(t));
+async function typePages(files,onStep){const pages=[];let bad=[];
+  for(let i=0;i<files.length;i++){onStep&&onStep(i+1,files.length);let ls=null;
+    for(let a=0;a<2&&!ls;a++){try{const r=await S.sample(TRX,{images:[files[i]],modelTier:'default'});const x=cleanLines(r&&r.text);if(x.length)ls=x}catch(e){}}
+    if(ls)pages.push(ls);else bad.push(i+1)}
+  // en-tête ou pied de page répété sur plusieurs pages : on l'enlève (on garde la première fois)
+  if(pages.length>1){const cnt={};pages.forEach(ls=>{const f=ls[0],z=ls[ls.length-1];if(f&&f.length<70)cnt['h'+f]=(cnt['h'+f]||0)+1;if(z&&z.length<70)cnt['f'+z]=(cnt['f'+z]||0)+1});
+    pages.forEach((ls,i)=>{if(cnt['h'+ls[0]]>1&&i>0)ls.shift();if(ls.length&&cnt['f'+ls[ls.length-1]]>1)ls.pop()})}
+  // une phrase coupée entre deux pages se recolle
+  let all='';pages.map(joinLines).filter(Boolean).forEach(x=>{if(!all){all=x;return}if(/[^.!?:»"”]$/.test(all)&&/^\p{Ll}/u.test(x))all+=' '+x;else all+='\n\n'+x});
+  return {text:joinLines(all.split('\n')),bad}}
+/* garder ce qui est tapé dans les formulaires quand on ajoute ou enlève une photo */
+function keepRender(){const v={};document.querySelectorAll('#app input[id],#app textarea[id],#app select[id]').forEach(e=>{if(e.type==='file')return;v[e.id]=e.type==='checkbox'?e.checked:e.value});
+  const ch={};document.querySelectorAll('#app input[type=checkbox][name]').forEach(e=>{ch[e.name+'|'+e.value]=e.checked});
+  render();
+  Object.entries(v).forEach(([id,x])=>{const e=$(id);if(!e)return;if(e.type==='checkbox')e.checked=x;else if(e.value!==x){e.value=x;if(e.tagName==='SELECT')e.dispatchEvent(new Event('change',{bubbles:true}))}});
+  document.querySelectorAll('#app input[type=checkbox][name]').forEach(e=>{const k=e.name+'|'+e.value;if(k in ch)e.checked=ch[k]})}
+/* ---------- BROUILLONS gardés sur l'appareil (pour savoir qu'un devoir est commencé) ---------- */
+const DRK='ecme_drafts';
+function drAll(){try{return JSON.parse(localStorage.getItem(DRK)||'{}')}catch(e){return{}}}
+function drSave(kid,ref,v){if(!kid)return;try{const d=drAll();d[kid]=d[kid]||{};if(v&&v.trim())d[kid][ref]=v;else delete d[kid][ref];localStorage.setItem(DRK,JSON.stringify(d))}catch(e){}}
+function drLoad(kid){if(!kid||S.drKid===kid)return;S.drKid=kid;const d=drAll()[kid]||{};S.draft={...d}}
+/* ---------- ENVOYÉ / REÇU ---------- */
+function tick(sentAt,seenAt,byDir){const en=lang==='en';
+  return `<div class="mu" style="margin-top:4px;font-size:13px">✓ ${en?'Sent':'Envoyé'}${sentAt?' · '+fmtTs(sentAt):''}${seenAt?` &nbsp;<b style="color:var(--ok,#2e7d32)">✓✓ ${byDir?(en?'Received by the Direction':'Reçu par la Direction'):(en?'Read':'Lu')}</b>`:''}</div>`}
+function markSeen(){try{const db=S.db||FB.db;if(!db)return;const now=Date.now();S.seenDone=S.seenDone||{};
+  const up=(path)=>{if(S.seenDone[path])return;S.seenDone[path]=1;db.doc(path).update({seenAt:now}).catch(()=>{})};
+  const staff=S.view==='parent'&&S.isParent&&!S.asParent;
+  if(staff&&S.ptab==='corr')(S.subs||[]).forEach(x=>{if(x.status!=='corrige'&&!x.seenAt)up('subs/'+x.id)});
+  if(staff&&S.ptab==='msgs')(S.msgs||[]).forEach(x=>{if((x.from==='eleve'||x.from==='parent')&&!x.seenAt)up('msgs/'+x.id)});
+  if(S.view==='kid'&&S.kid&&S.tab==='kmsg'&&!S.asParent)(S.kmsgs||[]).forEach(x=>{if(x.from==='direction'&&!x.seenAt)up('msgs/'+x.id)});
+  if(S.view==='guard'&&S.gtab==='msgs')(S.msgs||[]).forEach(x=>{if(x.from==='direction'&&!x.seenAt)up('msgs/'+x.id)})}catch(e){}}
+/* ---------- RAPPELS : devoir commencé, devoir à venir ---------- */
+function moreReminders(k){if(!k||S.asParent)return '';const en=lang==='en',td=today();
+  const pend=S.items.filter(it=>it.kind==='devoir'&&forKid(it,k.id)&&released(it)&&!subOf(it.id,k.id));
+  const started=pend.filter(it=>(S.draft[it.id]||'').trim()||(S.files[it.id]||[]).length);
+  const soon=pend.filter(it=>!started.includes(it)).map(it=>({it,due:dl(it.due,it.at)||''})).filter(x=>!x.due||x.due>addDays(td,3));
+  let h='';
+  if(started.length)h+=`<div class="card" style="border-color:var(--gold)"><b>✍️ ${en?'You started your homework but did not hand it in yet':'Tu as commencé ton devoir, mais tu ne l’as pas encore rendu'}</b>${started.map(it=>`<div class="row" style="justify-content:space-between;margin-top:8px"><span>« ${esc(L(it,'title'))} »${it.due?` · ${t('due')}${fmt(dl(it.due,it.at))}`:''}</span><button class="b" data-act="tab" data-v="devoirs">${en?'Finish it':'Le terminer'}</button></div>`).join('')}</div>`;
+  if(soon.length)h+=`<div class="card"><b>📌 ${en?'There is homework to do, don’t forget it!':'Il y a un devoir à faire, n’oublie pas !'}</b>${soon.map(x=>`<div class="mu" style="margin-top:6px">« ${esc(L(x.it,'title'))} »${x.due?` · ${t('due')}${fmt(x.due)}`:''}</div>`).join('')}</div>`;
+  return h}
+/* ---------- DIRECTION : un cours se termine ou est terminé ---------- */
+function courseAlerts(){if(!(S.view==='parent'&&S.isParent&&!S.asParent))return '';const en=lang==='en',td=today();let h='';
+  const groups={};S.courses.filter(c=>c.week).forEach(c=>{const g=c.cls||'';(groups[g]=groups[g]||[]).push(c)});
+  for(const [g,list] of Object.entries(groups)){const c=list.sort((a,b)=>courseEnd(b).localeCompare(courseEnd(a))||(b.at||0)-(a.at||0))[0];const end=courseEnd(c);if(!end)continue;
+    const last=addDays(end,-1),left=daysBetween(td,last);if(left>3||left<-21)continue;
+    const key='ecme_calert_'+c.id+(left<0?'_fini':'_bientot');let hid=false;try{hid=localStorage.getItem(key)==='1'}catch(e){}if(hid)continue;
+    const cn=g?((S.classes||[]).find(x=>x.id===g)||{}).name||'':(en?'all classes':'toutes les classes');
+    h+=`<div class="card" style="border-color:var(--gold)"><b>${left<0?'✅ '+(en?'This lesson is finished':'Ce cours est terminé'):'⏳ '+(en?'This lesson ends soon':'Ce cours se termine bientôt')}</b>
+    <p style="margin:6px 0">« ${esc(L(c,'title'))} »${cn?' · '+esc(cn):''} — ${left<0?(en?'ended on ':'terminé le '):(en?'last day: ':'dernier jour : ')}${fmt(last)}</p><p class="mu" style="margin:0 0 8px">${en?'Would you like to prepare the next lesson?':'Voulez-vous préparer le prochain cours ?'}</p>
+    <div class="row"><button class="b" data-act="cprep" data-v="${esc(g)}">📚 ${en?'Prepare the next lesson':'Préparer le prochain cours'}</button><button class="g" data-act="calertok" data-id="${esc(key)}">${en?'Later':'Plus tard'}</button></div></div>`}
+  return h}
 function reminderCard(k,par){if(!k||S.asParent)return '';const l=dueList(k);if(!l.length)return '';
   const en=lang==='en',hid=(()=>{try{return localStorage.getItem(remKey(k,par)+'_ok')===l.map(x=>x.it.id).join(',')}catch(e){return false}})();if(hid)return '';
   const c=remMsg(k,par,l),late=l.some(x=>x.due<today());
@@ -1184,7 +1256,7 @@ const kThreads=k=>(S.kmsgs||[]).filter(m=>!m.thread&&m.kidId===k.id).sort((a,b)=
 function kMsgView(k){const en=lang==='en',ro=S.asParent;
   const th=S.asParent?(S.msgs||[]).filter(m=>!m.thread&&m.kidId===k.id&&m.aud==='eleve'):kThreads(k);
   const all=S.asParent?S.msgs:S.kmsgs;
-  const bub=x=>`<div class="${x.from==='eleve'?'box':'tr'}" style="margin:6px 0"><div class="mu">${x.from==='eleve'?'🎓 '+esc(x.name||k.name):'🏫 '+esc(x.name||'Direction')} · ${fmtTs(x.at)}</div><div style="white-space:pre-wrap">${esc(x.text)}</div></div>`;
+  const bub=x=>`<div class="${x.from==='eleve'?'box':'tr'}" style="margin:6px 0"><div class="mu">${x.from==='eleve'?'🎓 '+esc(x.name||k.name):'🏫 '+esc(x.name||'Direction')} · ${fmtTs(x.at)}</div><div style="white-space:pre-wrap">${esc(x.text)}</div>${x.from==='eleve'&&!ro?tick(0,x.seenAt,true):''}</div>`;
   return (ro?'':`<div class="card"><h2>✉️ ${en?'Write to the Direction':'Écrire à la Direction'}</h2><p class="mu">${en?'A question, a comment or a claim. The Direction gets a notification.':'Une question, un commentaire ou une réclamation. La Direction reçoit une notification.'}</p>
   <label class="l" for="kkind">${en?'Type':'Type'}</label><select id="kkind"><option value="question">${KINDS.question[en?1:0]}</option><option value="commentaire">${KINDS.commentaire[en?1:0]}</option><option value="reclamation">${KINDS.reclamation[en?1:0]}</option></select>
   <label class="l" for="ksubj">${en?'About':'Sujet'}</label><input type="text" id="ksubj" placeholder="${en?'e.g. My homework':'ex. Mon devoir'}">
@@ -1663,9 +1735,11 @@ async function act(a,el){
     if(cur.exists)await ref.update({[B.b+'_'+B.c]:Date.now()});else await ref.set({[B.b+'_'+B.c]:Date.now()});
     notify({type:'bible',b:B.b,c:B.c});flash(lang==='en'?'Well done! 🙌':'Bravo ! 🙌');return}
   if(a==='nread'){for(const n of S.notifs.filter(n=>!n.read))await db.doc('notifs/'+n.id).update({read:true});return}
-  if(a==='ptab'){if(el.dataset.cls)S.dcls=el.dataset.cls;S.msg='';S.ptab=el.dataset.v;S.editing=null;stopSpeak();render();return}
+  if(a==='calertok'){try{localStorage.setItem(id,'1')}catch(e){}render();return}
+   if(a==='cprep'){S.ptab='cours';S.msg='';S.editing=null;render();const sel=$('cto_cls');if(sel&&sel.value!==el.dataset.v){sel.value=el.dataset.v;sel.dispatchEvent(new Event('change',{bubbles:true}))}scrollTo({top:0});return}
+   if(a==='ptab'){if(el.dataset.cls)S.dcls=el.dataset.cls;S.msg='';S.ptab=el.dataset.v;S.editing=null;stopSpeak();render();return}
   if(a==='cam'||a==='pick2'){S.target=id;const inp=$(a==='cam'?'fcam':'fpick');inp.value='';inp.click();return}
-  if(a==='rmfile'){const f=S.files[id];const x=f.splice(+el.dataset.i,1)[0];if(x)URL.revokeObjectURL(x.url);render();return}
+  if(a==='rmfile'){const f=S.files[id];const x=f.splice(+el.dataset.i,1)[0];if(x)URL.revokeObjectURL(x.url);keepRender();return}
   if(a==='submit'){
     const text=(S.draft[id]||'').trim(),f=S.files[id]||[];
     if(!text&&!f.length){flash(t('needtext'));return}
@@ -1673,7 +1747,7 @@ async function act(a,el){
     const photos=[];for(const x of f){const r=await S.assets.upload(x.file);photos.push(r.id)}
     const k=kidBy(S.kid),doc={ref:id,kind:el.dataset.k,kidId:S.kid,text,photos,lang:k.lang||lang,at:Date.now(),status:'rendu',note:'',stars:0};
     await db.doc('subs/'+id+'__'+S.kid).set(doc);
-    delete S.draft[id];f.forEach(x=>URL.revokeObjectURL(x.url));delete S.files[id];
+    delete S.draft[id];drSave(S.kid,id,'');f.forEach(x=>URL.revokeObjectURL(x.url));delete S.files[id];
     notify({type:el.dataset.k,ref:id});
     flash(t('sent'));
     if(text&&S.sample){const tr=await trBoth({text});const textTr={};for(const l in tr)if(tr[l]?.text)textTr[l]=tr[l].text;if(Object.keys(textTr).length)db.doc('subs/'+id+'__'+S.kid).update({textTr}).catch(()=>{})}
@@ -1700,12 +1774,17 @@ async function act(a,el){
     flash(lang==='en'?'Published!':'Publié pour les enfants !');return}
   if(a==='edititem'){S.editing=id;render();scrollTo({top:0,behavior:'smooth'});return}
   if(a==='canceledit'){S.editing=null;render();return}
-  if(a==='bookfile'){$('fbook').value='';$('fbook').click();return}
+     if(a==='trxpages'){const en=lang==='en',f=S.files[id]||[],to=$(el.dataset.to);if(!f.length||!to||!S.sample)return;el.disabled=true;
+     const r=await typePages(f.map(x=>x.file),(i,n)=>{el.textContent=(en?'Typing page ':'L’IA tape la page ')+i+'/'+n+'…'});
+     const box=$(el.dataset.to);if(box){box.value=(box.value.trim()?box.value.trim()+'\n\n':'')+r.text;box.dispatchEvent(new Event('input',{bubbles:true}))}
+     f.forEach(x=>URL.revokeObjectURL(x.url));delete S.files[id];keepRender();
+     const m=r.bad.length?((en?'Pages not read: ':'Pages non lues : ')+r.bad.join(', ')+(en?'. Take them again.':'. Reprenez-les en photo.')):(en?'Text typed ✓ Read it again before publishing.':'Texte tapé ✓ Relisez-le avant de publier.');S.msg=m;keepRender();setTimeout(()=>{if(S.msg===m){S.msg='';soft()}},5000);return}
+   if(a==='bookfile'){$('fbook').value='';$('fbook').click();return}
   if(a==='savebook'){const d={title:$('btitle').value.trim(),author:$('bauthor').value.trim(),to:readChecks('bto'),cls:readCls('bto'),body:$('bbody').value.trim(),text:$('btext').value.trim()};
     if(!d.title){flash(lang==='en'?'Write a title.':'Écrivez un titre.');return}
     if(Array.isArray(d.to)&&!d.to.length){flash(lang==='en'?'Choose at least one child.':'Cochez au moins un enfant.');return}
-    el.disabled=true;const en=lang==='en';const step=m=>{S.busy=m;render()};const errs=[];
-    const pf=S.files.__book||[];d.photos=[];
+    el.disabled=true;const en=lang==='en';const step=m=>{S.busy=m;render()};const errs=[];     const pf=S.files.__book||[];d.photos=[];
+     if(pf.length&&!d.text&&S.sample){const r=await typePages(pf.map(x=>x.file),(i,n)=>step((en?'Typing page ':'L’IA tape la page ')+i+'/'+n+'…'));d.text=r.text;if(r.bad.length)errs.push((en?'Pages not read: ':'Pages non lues : ')+r.bad.join(', '))}
     for(let i=0;i<pf.length;i++){step((en?'Sending photo ':'Envoi de la photo ')+(i+1)+'/'+pf.length+'…');try{const r=await S.assets.upload(pf[i].file);d.photos.push(r.id)}catch(e){errs.push((en?'Photo ':'Photo ')+(i+1)+' : '+(e?.message||e))}}
     const bf=S.bookFile;
     if(bf){step((en?'Sending the PDF (':'Envoi du PDF (')+Math.round(bf.size/1024/1024*10)/10+' Mo)…');try{const r=await S.assets.upload(bf);d.file=r.id}catch(e){errs.push('PDF : '+(e?.message||e))}}
@@ -1787,16 +1866,16 @@ document.addEventListener('change',e=>{if(e.target.dataset.act2==='strole'){cons
   if(c==='ctype'){S.cf.type=e.target.value;render()}
   if(c==='bb'){stopSpeak();S.bib={b:+e.target.value,c:1};render()}
   if(c==='bc'){stopSpeak();S.bib.c=+e.target.value;render()}});
-document.addEventListener('input',e=>{const ds=e.target.dataset,r=ds.draft;if(r!=null)S.draft[r]=e.target.value;
+document.addEventListener('input',e=>{const ds=e.target.dataset,r=ds.draft;if(r!=null){S.draft[r]=e.target.value;if(S.view==='kid'&&S.kid&&!S.asParent&&!String(r).startsWith('xa_'))drSave(S.kid,r,e.target.value)}
   if(ds.r!=null&&S.rd){const x=S.rd.rows[ds.r]=S.rd.rows[ds.r]||{p:false,b:0,c:0,o:''};x.o=e.target.value;if(e.target.value)x.p=true}
   if(e.target.id==='rvis'&&S.rd)S.rd.visit=+e.target.value||0;if(e.target.id==='rnote'&&S.rd)S.rd.note=e.target.value;
   if(S.ed){if(ds.en!=null){(S.ed.rows[ds.en]=S.ed.rows[ds.en]||{}).note=e.target.value}if(ds.ec!=null){(S.ed.rows[ds.ec]=S.ed.rows[ds.ec]||{}).com=e.target.value}if(e.target.id==='edate')S.ed.date=e.target.value;if(e.target.id==='etitle')S.ed.title=e.target.value}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pin')$('mbox').querySelector('.b')?.click();if(e.key==='Escape'){closeM();openDr(false)}});
 $('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeM()});
-const addFiles=fl=>{const r=S.target;if(!r)return;S.files[r]=S.files[r]||[];for(const f of fl)S.files[r].push({file:f,url:URL.createObjectURL(f)});render()};
+const addFiles=fl=>{const r=S.target;if(!r)return;S.files[r]=S.files[r]||[];for(const f of fl)S.files[r].push({file:f,url:URL.createObjectURL(f)});keepRender()};
 $('fcam').addEventListener('change',e=>addFiles(e.target.files));
 $('fpick').addEventListener('change',e=>addFiles(e.target.files));
-$('fbook').addEventListener('change',e=>{S.bookFile=e.target.files[0]||null;render()});
+$('fbook').addEventListener('change',e=>{S.bookFile=e.target.files[0]||null;keepRender()});
 
 (async()=>{
   document.documentElement.lang=lang;
