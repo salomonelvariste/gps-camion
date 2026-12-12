@@ -15,6 +15,50 @@ service cloud.firestore {
       allow update: if signed() && get(/databases/$(database)/documents/churches/$(resource.data.cid)).data.owner == em()
         && request.resource.data.cid == resource.data.cid;
     }
+    // ADMINISTRATEUR de l'application (le créateur) : entre avec un code secret, sans compte Gmail.
+    // Il gère seulement les églises (code, responsable, Direction), jamais les devoirs, messages ou fiches des enfants.
+    function admKeyOk(k) { return exists(/databases/$(database)/documents/admkeys/$(k)); }
+    function isAdmin() {
+      return signed() && exists(/databases/$(database)/documents/admdev/$(request.auth.uid))
+        && admKeyOk(get(/databases/$(database)/documents/admdev/$(request.auth.uid)).data.key);
+    }
+    match /admkeys/{k} {
+      allow get: if signed();
+      // le tout premier code (une seule fois), puis seulement l'administrateur
+      allow create: if signed() && (isAdmin() || (!exists(/databases/$(database)/documents/admmeta/init)
+        && existsAfter(/databases/$(database)/documents/admmeta/init)
+        && getAfter(/databases/$(database)/documents/admdev/$(request.auth.uid)).data.key == k));
+      allow delete: if isAdmin();
+    }
+    match /admmeta/{d} {
+      allow get: if signed();
+      allow create: if signed() && d == 'init' && !exists(/databases/$(database)/documents/admmeta/init)
+        && request.resource.data.keys().hasOnly(['at'])
+        && existsAfter(/databases/$(database)/documents/admkeys/$(getAfter(/databases/$(database)/documents/admdev/$(request.auth.uid)).data.key));
+    }
+    match /admdev/{u} {
+      allow get: if signed() && request.auth.uid == u;
+      allow create, update: if signed() && request.auth.uid == u && request.resource.data.keys().hasOnly(['key', 'at'])
+        && existsAfter(/databases/$(database)/documents/admkeys/$(request.resource.data.key));
+      allow delete: if signed() && request.auth.uid == u;
+    }
+    match /churches/{ch} {
+      allow read: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'ownerName', 'code']);
+    }
+    match /churches/{ch}/staff/{e} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.email == e;
+    }
+    match /chcodes/{code} {
+      allow create: if isAdmin() && exists(/databases/$(database)/documents/churches/$(request.resource.data.cid));
+      allow delete: if isAdmin();
+      // un surintendant de la Direction (pas seulement le créateur) peut aussi donner un nouveau code
+      allow create: if signed() && request.auth.token.get('email_verified', false) == true
+        && get(/databases/$(database)/documents/churches/$(request.resource.data.cid)/staff/$(request.auth.token.get('email', '').lower())).data.get('role', '') == 'surintendant';
+      allow delete: if signed() && request.auth.token.get('email_verified', false) == true
+        && get(/databases/$(database)/documents/churches/$(resource.data.cid)/staff/$(request.auth.token.get('email', '').lower())).data.get('role', '') == 'surintendant';
+    }
     // Retrouver les églises dont on fait partie de la Direction
     match /{path=**}/staff/{e} {
       allow read: if signed() && request.auth.token.get('email_verified', false) == true && em() != '' && resource.data.email == em();
@@ -149,7 +193,7 @@ service cloud.firestore {
           (request.resource.data.kidId in gKids() && request.resource.data.from == 'parent') ||
           (request.resource.data.kidId in devKids() && request.resource.data.from == 'eleve' && request.resource.data.aud == 'eleve'));
         allow update: if (resource.data.kidId in gKids() || (resource.data.kidId in devKids() && resource.data.get('aud', '') == 'eleve'))
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'last', 'seenAt']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'last']);
       }
       // Traductions (créole, espagnol) partagées
       match /xlate/{id} {

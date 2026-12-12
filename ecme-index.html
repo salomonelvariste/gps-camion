@@ -176,6 +176,9 @@ label.l{color:#d8cfbd;letter-spacing:.01em}
 <input type="file" id="fbook" accept="application/pdf,image/*" hidden>
 <script type="module">
 import * as FB from './fb.js';
+import { getApp } from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js';
+import { getAuth as aGetAuth } from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js';
+import { getFirestore as aFs, doc as aDoc, collection as aCol, getDoc as aGet, getDocs as aGets, writeBatch as aBatch, deleteDoc as aDel } from 'https://www.gstatic.com/firebasejs/13.3.0/firebase-firestore.js';
 {
 const COLORS=['#1f3460','#2f6f6a','#7a4e9c','#a87b26','#b4543c','#3b6ea5','#5c7a3a','#8a3b5c'];
 const T={
@@ -268,6 +271,7 @@ function render(){setTimeout(markSeen,400);   const a=$('app');let h=head();
   if(S.msg)h+=`<div class="card" style="border-color:var(--ac)"><b>${esc(S.msg)}</b></div>`;
   if(S.busy)h+=`<p class="mu">${esc(S.busy)}</p>`;
   if(!S.authReady){a.innerHTML=h+(S.slow?`<div class="card"><p>${lang==='en'?'Loading is taking long. Check the Internet, then reload.':'Le chargement prend du temps. Vérifiez Internet, puis rechargez.'}</p><a class="b" href="./?r=${Date.now()}">↻ ${lang==='en'?'Reload':'Recharger'}</a></div>`:`<p class="mu">…</p>`);return}
+  if(isAdm()){a.innerHTML=h+adminView();uiX(a);return}
   if(S.noChurch){a.innerHTML=h+churchGate();uiX(a);return}
   if(S.stuKid&&!S.isParent&&!S.asParent&&!S.cstaff&&(S.view!=='kid'||!S.kid)){S.view='kid';S.kid=S.stuKid}
   if(!S.isParent&&!S.isDevice&&!S.isGuardian&&!S.cstaff){a.innerHTML=h+gateView();uiX(a);return}
@@ -1428,7 +1432,86 @@ async function translate(obj,to){
 async function trBoth(obj){const out={};for(const l of ['fr','en']){const r=await translate(obj,l);if(r)out[l]=r}return out}
 
 /* ---------- ACTIONS ---------- */
+
+/* ---------- ESPACE ADMINISTRATEUR (créateur de l'application) ----------
+   Lien : …/#admin · entrée avec un code secret, sans compte Gmail.
+   Il gère seulement les églises (code, responsable, Direction) : jamais les devoirs, messages ou fiches des enfants. */
+const ADM={on:false,dev:null,list:null,open:'',staff:{},msg:'',busy:false,newKey:''};
+function isAdm(){return location.hash==='#admin'}
+window.addEventListener('hashchange',()=>{if(isAdm())admLoad();render()});
+const afs=()=>aFs(getApp()),auid=()=>aGetAuth(getApp()).currentUser?.uid||'';
+const aKey=n=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';for(const x of crypto.getRandomValues(new Uint32Array(n)))c+=A[x%A.length];return c};
+const aClean=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const aFmt=k=>k.replace(/(.{4})(?=.)/g,'$1-');
+async function admLoad(){ADM.msg='';const u=auid();if(!u){ADM.dev=null;return}
+  try{const d=await aGet(aDoc(afs(),'admdev/'+u));ADM.dev=d.exists()?d.data():null;ADM.on=false;
+    if(ADM.dev){const k=await aGet(aDoc(afs(),'admkeys/'+ADM.dev.key));ADM.on=k.exists();if(ADM.on)await admList()}
+    else{const m=await aGet(aDoc(afs(),'admmeta/init'));ADM.first=!m.exists()}}catch(e){console.warn(e);ADM.on=false}
+  render()}
+async function admList(){const s=await aGets(aCol(afs(),'churches'));ADM.list=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.name||'').localeCompare(b.name||''))}
+function adminView(){const en=lang==='en';
+  if(!S.authReady||ADM.dev===undefined)return `<div class="card"><p class="mu">…</p></div>`;
+  let h=`<div class="card"><h2>🔑 ${en?'Administrator':'Administrateur'}</h2><p class="mu">${en?'Reserved to the creator of the application. Manages the churches only: codes, person in charge, Direction. Homework, messages and children’s files stay private.':'Réservé au créateur de l’application. Gère seulement les églises : codes, responsable, Direction. Les devoirs, les messages et les fiches des enfants restent privés.'}</p>
+  ${ADM.msg?`<p><b>${esc(ADM.msg)}</b></p>`:''}`;
+  if(ADM.newKey)h+=`<div class="card" style="border-color:var(--ac)"><p>${en?'Your administrator code (write it down and keep it secret):':'Votre code administrateur (notez-le et gardez-le secret) :'}</p><p style="font-size:21px;font-weight:800;letter-spacing:1px;white-space:nowrap">${aFmt(ADM.newKey)}</p><button class="g" data-act="admcopy">📋 ${en?'Copy':'Copier'}</button> <button class="b" data-act="admkeyok">${en?'I wrote it down':'Je l’ai noté'}</button></div>`;
+  if(!ADM.on){
+    if(ADM.first)h+=`<p>${en?'No administrator yet. Create your administrator code now: it will be shown only once.':'Aucun administrateur pour l’instant. Créez maintenant votre code administrateur : il ne sera montré qu’une fois.'}</p><button class="b" data-act="adminit">🔑 ${en?'Create my administrator code':'Créer mon code administrateur'}</button>`;
+    else h+=`<label class="l" for="admcode">${en?'Administrator code':'Code administrateur'}</label><input type="text" id="admcode" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX"><p><button class="b" data-act="admenter">${en?'Enter':'Entrer'}</button></p>`;
+    h+=`<p><a class="g" href="./">↩ ${en?'Back to the application':'Retour à l’application'}</a></p></div>`;return h}
+  h+=`<div class="row"><button class="g" data-act="admrefresh">↻ ${en?'Refresh':'Actualiser'}</button><button class="g" data-act="admnewkey">🔁 ${en?'Change my administrator code':'Changer mon code administrateur'}</button><button class="g" data-act="admout">🚪 ${en?'Leave this device':'Quitter sur cet appareil'}</button><a class="g" href="./">↩ ${en?'Application':'Application'}</a></div></div>`;
+  const L=ADM.list||[];
+  h+=`<div class="card"><h2>⛪ ${en?'Churches':'Églises'} (${L.length})</h2>${L.length?'':`<p class="mu">${en?'No church yet.':'Aucune église pour l’instant.'}</p>`}</div>`;
+  for(const c of L){const op=ADM.open===c.id,st=ADM.staff[c.id];
+    h+=`<div class="card"><h2>${esc(c.name||'?')}</h2>
+    <p>${en?'Church code':'Code de l’église'} : <b style="font-size:22px;letter-spacing:3px">${esc(c.code||'—')}</b></p>
+    <p class="mu">${en?'Person in charge (Google account)':'Responsable (compte Google)'} : <b>${esc(c.owner||'—')}</b>${c.ownerName?' · '+esc(c.ownerName):''}</p>
+    <div class="row"><button class="g" data-act="admcode" data-id="${esc(c.id)}">🎲 ${en?'New code':'Nouveau code'}</button><button class="g" data-act="admopen" data-id="${esc(c.id)}">${op?(en?'Close':'Fermer'):(en?'Person in charge & Direction':'Responsable et Direction')}</button></div>`;
+    if(op){h+=`<div style="margin-top:10px"><label class="l" for="admown">${en?'New person in charge: Gmail address':'Nouveau responsable : adresse Gmail'}</label><input type="email" id="admown" autocomplete="off" placeholder="exemple@gmail.com">
+      <label class="l" for="admownn">${en?'Name':'Nom'}</label><input type="text" id="admownn" placeholder="${en?'e.g. Pastor John':'ex. Pasteur Jean'}">
+      <p><button class="b" data-act="admowner" data-id="${esc(c.id)}">${en?'Give the church to this account':'Donner l’église à ce compte'}</button></p>
+      <h3>${en?'Members of the Direction':'Membres de la Direction'}</h3>`;
+      if(!st)h+=`<p class="mu">…</p>`;
+      else if(!st.length)h+=`<p class="mu">${en?'None.':'Aucun.'}</p>`;
+      else h+=st.map(m=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#333);padding:6px 0"><span>${esc(m.name||'')} <span class="mu">${esc(m.email||m.id)} · ${esc(m.role||'')}</span></span>${(m.email||m.id)===c.owner?`<span class="mu">${en?'person in charge':'responsable'}</span>`:`<button class="g" data-act="admrm" data-id="${esc(c.id)}" data-e="${esc(m.id)}">${en?'Remove':'Retirer'}</button>`}</div>`).join('');
+      h+=`</div>`}
+    h+=`</div>`}
+  return h}
+async function admStaff(cid){const s=await aGets(aCol(afs(),'churches/'+cid+'/staff'));ADM.staff[cid]=s.docs.map(d=>({id:d.id,...d.data()}))}
+async function admAct(a,el){const en=lang==='en',db=afs(),u=auid(),id=el.dataset.id;ADM.msg='';
+  const fail=e=>{console.warn(e);ADM.msg=en?'It did not work. Check the Internet and try again.':'Ça n’a pas marché. Vérifiez Internet et réessayez.'};
+  try{
+  if(a==='adminit'){if(!u)return;const k=aKey(16),b=aBatch(db);
+    b.set(aDoc(db,'admkeys/'+k),{at:Date.now()});b.set(aDoc(db,'admmeta/init'),{at:Date.now()});b.set(aDoc(db,'admdev/'+u),{key:k,at:Date.now()});
+    await b.commit();ADM.newKey=k;ADM.first=false;await admLoad();return}
+  if(a==='admenter'){const k=aClean($('admcode')&&$('admcode').value);if(k.length<8){ADM.msg=en?'Wrong code.':'Code incorrect.';render();return}
+    let ok=false;try{ok=(await aGet(aDoc(db,'admkeys/'+k))).exists()}catch(e){}
+    if(!ok){ADM.msg=en?'Wrong code.':'Code incorrect.';render();return}
+    const b=aBatch(db);b.set(aDoc(db,'admdev/'+u),{key:k,at:Date.now()});await b.commit();await admLoad();return}
+  if(a==='admcopy'){try{await navigator.clipboard.writeText(aFmt(ADM.newKey));ADM.msg=en?'Copied.':'Copié.'}catch(e){}render();return}
+  if(a==='admkeyok'){ADM.newKey='';render();return}
+  if(a==='admrefresh'){await admList();render();return}
+  if(a==='admout'){await aDel(aDoc(db,'admdev/'+u));ADM.on=false;ADM.list=null;await admLoad();return}
+  if(a==='admnewkey'){if(!confirmAdm(en?'Make a new administrator code? The old code will stop working on every device.':'Créer un nouveau code administrateur ? L’ancien code ne marchera plus sur aucun appareil.'))return;
+    const old=ADM.dev.key,k=aKey(16);let b=aBatch(db);b.set(aDoc(db,'admkeys/'+k),{at:Date.now()});await b.commit();
+    b=aBatch(db);b.set(aDoc(db,'admdev/'+u),{key:k,at:Date.now()});await b.commit();
+    await aDel(aDoc(db,'admkeys/'+old));ADM.newKey=k;await admLoad();return}
+  const c=(ADM.list||[]).find(x=>x.id===id);if(!c)return;
+  if(a==='admcode'){const code=aKey(6),b=aBatch(db);b.set(aDoc(db,'chcodes/'+code),{cid:c.id,name:c.name||'',at:Date.now()});b.update(aDoc(db,'churches/'+c.id),{code});await b.commit();
+    if(c.code)try{await aDel(aDoc(db,'chcodes/'+c.code))}catch(e){}
+    c.code=code;ADM.msg=(en?'New code for ':'Nouveau code pour ')+(c.name||'')+' : '+code;render();return}
+  if(a==='admopen'){ADM.open=ADM.open===c.id?'':c.id;render();if(ADM.open){await admStaff(c.id);render()}return}
+  if(a==='admowner'){const e=String($('admown').value||'').trim().toLowerCase(),nm=String($('admownn').value||'').trim().slice(0,60);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)){ADM.msg=en?'Write a valid Gmail address.':'Écrivez une adresse Gmail valide.';render();return}
+    if(!confirmAdm((en?'Give «'+(c.name||'')+'» to ':'Donner « '+(c.name||'')+' » à ')+e+' ?'))return;
+    const b=aBatch(db);b.set(aDoc(db,'churches/'+c.id+'/staff/'+e),{email:e,name:nm,role:'surintendant',at:Date.now()});b.update(aDoc(db,'churches/'+c.id),{owner:e,ownerName:nm});await b.commit();
+    c.owner=e;c.ownerName=nm;await admStaff(c.id);ADM.msg=en?'Done: this account is now in charge of the church.':'C’est fait : ce compte est maintenant responsable de l’église.';render();return}
+  if(a==='admrm'){const e=el.dataset.e;if(e===c.owner)return;if(!confirmAdm((en?'Remove ':'Retirer ')+e+(en?' from the Direction?':' de la Direction ?')))return;
+    await aDel(aDoc(db,'churches/'+c.id+'/staff/'+e));await admStaff(c.id);render();return}
+  }catch(e){fail(e);render()}}
+function confirmAdm(q){try{return window.confirm(q)}catch(e){return true}}
+
 async function act(a,el){
+  if(a.startsWith('adm')){await admAct(a,el);return}
   const id=el.dataset.id,db=S.db||FB.db;
   try{
   if(a==='close'){closeM();return}
@@ -1880,7 +1963,7 @@ $('fbook').addEventListener('change',e=>{S.bookFile=e.target.files[0]||null;keep
   document.documentElement.lang=lang;
   S.assets=FB.assets;S.sample=FB.sample;
   let subscribed=false;
-  FB.ready().then(()=>{S.authReady=true;render()});setTimeout(()=>{if(!S.authReady){S.slow=true;render()}},12000);
+  FB.ready().then(()=>{S.authReady=true;if(isAdm()){ADM.dev=undefined;admLoad()}render()});setTimeout(()=>{if(!S.authReady){S.slow=true;render()}},12000);
   try{const v=sessionStorage.getItem('efc_view');if(v)S.view=v}catch(e){}
   FB.onAuth(async st=>{
     Object.assign(S,{noChurch:!!st.noChurch,google:st.google||'',cstaff:st.cstaff||'',stuKid:st.stuKid||'',isParent:st.isParent,isDevice:st.isDevice,isGuardian:st.isGuardian,devKids:st.devKids||[],gKids:st.gKids||[],gLabel:st.gLabel||'',myReq:st.myReq});
