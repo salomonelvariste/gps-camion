@@ -1206,8 +1206,7 @@ function markSeen(){try{const db=S.db||FB.db;if(!db)return;const now=Date.now();
   const staff=S.view==='parent'&&S.isParent&&!S.asParent;
   if(staff&&S.ptab==='corr')(S.subs||[]).forEach(x=>{if(x.status!=='corrige'&&!x.seenAt)up('subs/'+x.id)});
   if(staff&&S.ptab==='msgs')(S.msgs||[]).forEach(x=>{if((x.from==='eleve'||x.from==='parent')&&!x.seenAt)up('msgs/'+x.id)});
-  if(S.view==='kid'&&S.kid&&S.tab==='kmsg'&&!S.asParent)(S.kmsgs||[]).forEach(x=>{if(x.from==='direction'&&!x.seenAt)up('msgs/'+x.id)});
-  if(S.view==='guard'&&S.gtab==='msgs')(S.msgs||[]).forEach(x=>{if(x.from==='direction'&&!x.seenAt)up('msgs/'+x.id)})}catch(e){}}
+}catch(e){}}
 /* ---------- RAPPELS : devoir commencé, devoir à venir ---------- */
 function moreReminders(k){if(!k||S.asParent)return '';const en=lang==='en',td=today();
   const pend=S.items.filter(it=>it.kind==='devoir'&&forKid(it,k.id)&&released(it)&&!subOf(it.id,k.id));
