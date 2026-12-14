@@ -285,7 +285,7 @@ function render(){setTimeout(markSeen,400);   const a=$('app');let h=head();
   a.innerHTML=h;menuize(a);uiX(a);
 }
 /* ---------- Menu ☰ : remplace la rangée d'onglets ---------- */
-const MIC={rapports:'📋',rapport:'📋',rhist:'🗂️',eval:'🧑‍🏫',ehist:'🗂️',liste:'👥',notifs:'🔔',knotif:'🔔',msgs:'✉️',kmsg:'✉️',cours:'📘',donner:'✏️',livres:'📚',corr:'✅',bible:'✝️',exams:'📝',notes:'⭐',arch:'🗂️',certs:'🏅',enfants:'👥',reg:'⚙️',devoirs:'✏️',quiz:'❓',rendus:'📤',etoiles:'⭐',chat:'💭',apercu:'🏠',prog:'📈',bull:'⭐',bulletin:'⭐',msg:'✉️'};
+const MIC={rapports:'📋',rapport:'📋',rhist:'🗂️',eval:'🧑‍🏫',ehist:'🗂️',liste:'👥',notifs:'🔔',knotif:'🔔',msgs:'✉️',kmsg:'✉️',cours:'📘',donner:'✏️',livres:'📚',corr:'✅',bible:'✝️',exams:'📝',notes:'⭐',arch:'🗂️',certs:'🏅',enfants:'👥',reg:'⚙️',devoirs:'✏️',quiz:'❓',mquiz:'❓',rendus:'📤',etoiles:'⭐',chat:'💭',apercu:'🏠',prog:'📈',bull:'⭐',bulletin:'⭐',msg:'✉️'};
 const MNAME={notifs:['Notifications','Notifications'],knotif:['Notifications','Notifications'],msgs:['Messagerie','Messages'],kmsg:['Écrire à la Direction','Write to the Direction'],chat:['Discussion de la classe','Class discussion']};
 let drOpen=false;
 function openDr(o){drOpen=o;$('dr').classList.toggle('open',o);$('ov').classList.toggle('open',o)}
@@ -393,7 +393,7 @@ function examsAdmin(){const en=lang==='en',m=S.gmonth||curMonth();
     const open=!(ex.date>today());
     return `<div class="card"><span class="tag ${open?'ok':''}">${open?(en?'Open':'Ouvert'):t('planned')+fmt(ex.date)}</span><h3 style="margin-top:6px">${esc(L(ex,'title'))}</h3>
     ${names.length?`<div class="mu">${en?'Lessons':'Cours'} : ${names.map(esc).join(' · ')}</div>`:''}<div class="mu">${(ex.quiz&&ex.quiz.fr||[]).length} questions${openOf(ex,'fr').length?' + '+openOf(ex,'fr').length+(en?' written (AI-corrected)':' écrites (corrigées par l’IA)'):''}${ex.date?' · '+fmt(ex.date):''}</div><div style="margin-top:6px">${st}</div>
-    <div class="row" style="margin-top:8px"><button class="g" data-act="seequiz" data-id="${esc(ex.id)}">${en?'See the exam':'Voir l’examen'}</button><button class="g" data-act="prexam" data-id="${esc(ex.id)}">🖨 ${en?'Print / PDF':'Imprimer / PDF'}</button><button class="g" data-act="del" data-c="exams" data-id="${esc(ex.id)}">${en?'Delete':'Supprimer'}</button></div></div>`}).join('')||`<div class="card"><p class="mu">${t('noexam')}</p></div>`);
+    <div class="row" style="margin-top:8px"><button class="g" data-act="seequiz" data-id="${esc(ex.id)}">${en?'See the exam':'Voir l’examen'}</button><button class="g" data-act="prexam" data-id="${esc(ex.id)}">🖨 ${en?'Print / PDF':'Imprimer / PDF'}</button>${qeBtn(ex)}<button class="g" data-act="del" data-c="exams" data-id="${esc(ex.id)}">${en?'Delete':'Supprimer'}</button></div></div>`}).join('')||`<div class="card"><p class="mu">${t('noexam')}</p></div>`);
   return form+planned}
 function kidExams(k){const l=S.asParent?lang:baseOf(k.lang||lang),en=l==='en';
   const list=S.exams.filter(e=>forKid(e,k.id)).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
@@ -666,7 +666,7 @@ function parentCours(c){const en=lang==='en';
   const st=S.kids.filter(k=>forKid(c,k.id)).map(k=>{const d=isRead(k.id,'c',c.id),r=qRes(c.id,k.id);return `<span class="tag ${d?'ok':'late'}">${esc(k.name)} : ${d?(en?'read':'lu'):(en?'not read':'pas lu')}${r?' · quiz '+(+r.score)+'/'+(+r.total):''}</span>`}).join('');
   return `<div class="card"><span class="tag ${released(c)?'ok':'late'}">${released(c)?(en?'Open':'Ouvert'):'📅 '+(en?'Opens ':'Visible le ')+fmt(c.week)}</span><span class="mu">${c.week?fmt(c.week)+' · ':''}${wkLbl(c)?wkLbl(c)+' · ':''}${esc(toNames(c))}</span><h3 style="margin-top:6px">${esc(L(c,'title'))}</h3><div>${st}</div>
   <details><summary class="mu" style="cursor:pointer;margin-top:6px">${en?'See the lesson':'Voir le cours'}</summary>${lessonBlock(c,lang,true)}</details>
-  <div class="row" style="margin-top:8px">${c.quiz?`<button class="g" data-act="seequiz" data-id="${esc(c.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${S.sample?`<button class="g" data-act="mkcquiz" data-id="${esc(c.id)}">✨ ${c.quiz?(en?'New quiz':'Nouveau quiz'):(en?'Prepare the quiz':'Préparer le quiz')}</button>`:''}<button class="g" data-act="cdate" data-id="${esc(c.id)}">📅 ${en?'Change date':'Changer la date'}</button>${released(c)?'':`<button class="g" data-act="copennow" data-id="${esc(c.id)}">${en?'Open now':'Ouvrir maintenant'}</button>`}<button class="g" data-act="del" data-c="courses" data-id="${esc(c.id)}">${en?'Delete':'Supprimer'}</button>${c.series&&c.series.i===1?`<button class="g" data-act="delseries" data-id="${esc(c.id)}">${en?'Delete all '+c.series.n+' weeks':'Supprimer les '+c.series.n+' semaines'}</button>`:''}</div></div>`}
+  <div class="row" style="margin-top:8px">${c.quiz?`<button class="g" data-act="seequiz" data-id="${esc(c.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(c)}${S.sample?`<button class="g" data-act="mkcquiz" data-id="${esc(c.id)}">✨ ${c.quiz?(en?'New quiz':'Nouveau quiz'):(en?'Prepare the quiz':'Préparer le quiz')}</button>`:''}<button class="g" data-act="cdate" data-id="${esc(c.id)}">📅 ${en?'Change date':'Changer la date'}</button>${released(c)?'':`<button class="g" data-act="copennow" data-id="${esc(c.id)}">${en?'Open now':'Ouvrir maintenant'}</button>`}<button class="g" data-act="del" data-c="courses" data-id="${esc(c.id)}">${en?'Delete':'Supprimer'}</button>${c.series&&c.series.i===1?`<button class="g" data-act="delseries" data-id="${esc(c.id)}">${en?'Delete all '+c.series.n+' weeks':'Supprimer les '+c.series.n+' semaines'}</button>`:''}</div></div>`}
 async function makePlan(c,bib){
   const ages=S.kids.filter(k=>forKid(c,k.id)).map(k=>k.name+(k.age?' ('+k.age+' years old)':'')).join(', ')+audNote(c);
   return await S.sample.json(`You help a Christian school (a church school for the spiritual growth of its members) teach its students (${ages||'the students'}). The teacher wants a ${c.weeks}-week series of lessons on the theme «${c.title}».
@@ -709,7 +709,7 @@ function parentBook(b){
   return `<div class="card"><div class="row" style="flex-wrap:nowrap"><div class="cover">${esc((b.title||'?')[0])}</div><div><h3>${esc(L(b,'title'))}</h3><div class="mu">${esc(b.author||'')}${b.author?' · ':''}${lang==='en'?'For: ':'Pour : '}${esc(toNames(b))}</div><div>${st}</div></div></div>
   ${b.quiz?`<div style="margin-top:6px">${S.kids.filter(k=>forKid(b,k.id)).map(k=>{const r=qRes(b.id,k.id);return `<span class="tag ${r?'ok':'late'}">${t('quiz')} ${esc(k.name)} : ${r?(+r.score)+'/'+(+r.total):(lang==='en'?'not done':'pas fait')}</span>`}).join('')}</div>`:''}
   ${thumbs(b.photos)}${b.explain?`<details><summary class="mu" style="cursor:pointer;margin-top:6px">✨ ${lang==='en'?'See the explanation given to the children':'Voir l’explication donnée aux enfants'}</summary>${explainBlock(b,lang,true)}</details>`:''}
-  <div class="row" style="margin-top:8px">${b.file?`<button class="g" data-act="openfile" data-id="${esc(b.file)}">${t('openbook')}</button>`:''}${S.sample?`<button class="g" data-act="mkquiz" data-id="${esc(b.id)}">${b.quiz?(lang==='en'?'✨ New quiz':'✨ Nouveau quiz'):(lang==='en'?'✨ Prepare a quiz':'✨ Préparer un quiz')}</button>`:''}${b.quiz?`<button class="g" data-act="seequiz" data-id="${esc(b.id)}">${lang==='en'?'See the quiz':'Voir le quiz'}</button>`:''}<button class="g" data-act="del" data-c="books" data-id="${esc(b.id)}">${lang==='en'?'Delete':'Supprimer'}</button></div></div>`;
+  <div class="row" style="margin-top:8px">${b.file?`<button class="g" data-act="openfile" data-id="${esc(b.file)}">${t('openbook')}</button>`:''}${S.sample?`<button class="g" data-act="mkquiz" data-id="${esc(b.id)}">${b.quiz?(lang==='en'?'✨ New quiz':'✨ Nouveau quiz'):(lang==='en'?'✨ Prepare a quiz':'✨ Préparer un quiz')}</button>`:''}${b.quiz?`<button class="g" data-act="seequiz" data-id="${esc(b.id)}">${lang==='en'?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(b)}<button class="g" data-act="del" data-c="books" data-id="${esc(b.id)}">${lang==='en'?'Delete':'Supprimer'}</button></div></div>`;
 }
 function corrList(){
   const list=[...S.subs].filter(x=>{const k=kidBy(x.kidId);return k&&kInF(k)}).sort((a,b)=>(a.status==='corrige')-(b.status==='corrige')||b.at-a.at);
@@ -1388,7 +1388,7 @@ function printEval(cls,e,blank){const en=lang==='en',rows=blank?classKids(cls).m
 /* Espace du moniteur ou de la secrétaire */
 function cstaffView(){const en=lang==='en',me=(S.pubStaff||[]).find(x=>x.id===S.cstaff);
   if(!me)return `<div class="card"><p class="mu">…</p><button class="g" data-act="stuout">↩ ${en?'Sign out':'Sortir'}</button></div>`;
-  const tabs=me.role==='secretaire'?[['rapport',en?'Today’s report':'Rapport du jour'],['rhist',en?'Archives of the class':'Archives de la classe'],['liste',en?'My class':'Ma classe']]:[['eval',en?'Evaluation / recitation':'Évaluation / récitation'],['ehist',en?'Evaluations':'Évaluations'],['liste',en?'My class':'Ma classe']];
+  const tabs=me.role==='secretaire'?[['rapport',en?'Today’s report':'Rapport du jour'],['rhist',en?'Archives of the class':'Archives de la classe'],['liste',en?'My class':'Ma classe']]:[['eval',en?'Evaluation / recitation':'Évaluation / récitation'],['ehist',en?'Evaluations':'Évaluations'],['mquiz',en?'Quizzes':'Quiz'],['liste',en?'My class':'Ma classe']];
   const tb=tabs.some(x=>x[0]===S.ctab)?S.ctab:tabs[0][0];
   let h=`<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">${en?'Hello':'Bonjour'} <span class="gold">${esc(me.name)}</span> !</h2><button class="g" data-act="stuout">↩ ${en?'Sign out':'Sortir'}</button></div><p class="mu">${me.role==='moniteur'?'🧑‍🏫':'📋'} ${rname(me.role)} · 🏫 ${esc(clsName(me.classId)||(S.pubCls||[]).find(c=>c.id===me.classId)?.name||'')}</p>
   <div class="tabs">${tabs.map(([v,l])=>`<button class="${tb===v?'on':''}" data-act="ctab" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -1396,6 +1396,7 @@ function cstaffView(){const en=lang==='en',me=(S.pubStaff||[]).find(x=>x.id===S.
   if(tb==='rhist')h+=reportHist(me.classId);
   if(tb==='eval')h+=evalForm(me.classId);
   if(tb==='ehist')h+=evalHist(me.classId);
+  if(tb==='mquiz')h+=monQuizView(me);
   if(tb==='liste'){const k=classKids(me.classId);h+=`<div class="card"><h2>👥 ${esc((S.pubCls||[]).find(c=>c.id===me.classId)?.name||'')} · ${k.length}</h2>${k.map((x,i)=>`<div class="it">${i+1}. ${esc(x.name)}</div>`).join('')}<p class="mu">${staffOf(me.classId,S.pubStaff).map(x=>rname(x.role)+' : '+esc(x.name)).join(' · ')}</p></div>`}
   return h}
 /* Direction : rapports et évaluations de chaque classe */
@@ -1510,7 +1511,72 @@ async function admAct(a,el){const en=lang==='en',db=afs(),u=auid(),id=el.dataset
   }catch(e){fail(e);render()}}
 function confirmAdm(q){try{return window.confirm(q)}catch(e){return true}}
 
+
+/* ---------- MODIFIER UN QUIZ (Direction, et moniteur pour sa classe) ---------- */
+const qColOf=id=>S.exams.some(x=>x.id===id)?'exams':S.courses.some(x=>x.id===id)?'courses':S.books.some(x=>x.id===id)?'books':'';
+function myMon(){if(!S.cstaff||S.isParent)return null;const me=(S.pubStaff||[]).find(x=>x.id===S.cstaff);return me&&me.role==='moniteur'?me:null}
+function canEditQ(b){if(!b)return false;if(S.isParent&&S.view==='parent')return true;const m=myMon();return !!(m&&b.cls&&b.cls!=='all'&&b.cls===m.classId)}
+const qeBase=()=>lang==='en'?'en':'fr';
+function qeBtn(b){return canEditQ(b)?`<button class="g" data-act="qedit" data-id="${esc(b.id)}">✏️ ${lang==='en'?(b.quiz?'Edit the quiz':'Write a quiz'):(b.quiz?'Modifier le quiz':'Écrire un quiz')}</button>`:''}
+function qeRead(){const E=S.qe;if(!E)return;E.qs=E.qs.map((q,i)=>{const qq=$('qe_q_'+i);if(!qq)return q;const opts=q.options.map((o,j)=>{const el=$('qe_o_'+i+'_'+j);return el?el.value:o});const r=document.querySelector(`input[name="qe_a_${i}"]:checked`);return {q:qq.value,options:opts,answer:r?+r.value:+q.answer||0}})}
+function qeView(){const E=S.qe,en=lang==='en',b=qSrc(E.id);
+  return `<h2>✏️ ${en?'Edit the quiz':'Modifier le quiz'}</h2><p class="mu">${esc(b?L(b,'title'):'')}</p>
+  <p class="mu">${en?'Change a question, add your own questions, remove the ones you do not want. Tick the right answer of each question.':'Changez une question, ajoutez vos propres questions, retirez celles que vous ne voulez pas. Cochez la bonne réponse de chaque question.'}</p>
+  ${E.msg?`<p class="bad">${esc(E.msg)}</p>`:''}
+  ${E.qs.map((q,i)=>`<div class="act" style="border:1px solid var(--line,#333);border-radius:12px;padding:10px;margin:10px 0">
+    <div class="row" style="justify-content:space-between"><b>${en?'Question':'Question'} ${i+1}</b><button class="g" data-act="qedel" data-i="${i}">🗑 ${en?'Remove':'Retirer'}</button></div>
+    <label class="l" for="qe_q_${i}">${en?'The question':'La question'}</label><textarea id="qe_q_${i}" rows="2">${esc(q.q||'')}</textarea>
+    ${q.options.map((o,j)=>`<div class="row" style="gap:8px;margin-top:6px;flex-wrap:nowrap"><input type="radio" name="qe_a_${i}" value="${j}" ${j===+q.answer?'checked':''} style="width:22px;height:22px;flex:none" aria-label="${en?'Right answer':'Bonne réponse'}"><input type="text" id="qe_o_${i}_${j}" value="${esc(o||'')}" placeholder="${en?'Answer':'Réponse'} ${'ABCDEF'[j]}" style="flex:1"></div>`).join('')}
+    <div class="row" style="margin-top:6px">${q.options.length<6?`<button class="g" data-act="qeopt" data-i="${i}">➕ ${en?'Another answer':'Une autre réponse'}</button>`:''}${q.options.length>2?`<button class="g" data-act="qeoptdel" data-i="${i}">➖ ${en?'Remove the last answer':'Retirer la dernière réponse'}</button>`:''}</div>
+    <p class="mu" style="margin:4px 0 0">● = ${en?'right answer':'bonne réponse'}</p></div>`).join('')||`<p class="mu">${en?'No question yet.':'Aucune question pour l’instant.'}</p>`}
+  <p><button class="g" data-act="qeadd">➕ ${en?'Add a question':'Ajouter une question'}</button></p>
+  <div class="row"><button class="b" data-act="qesave" ${E.busy?'disabled':''}>${E.busy?(en?'Saving…':'Enregistrement…'):(en?'Save the quiz':'Enregistrer le quiz')}</button><button class="g" data-act="qecancel">${en?'Cancel':'Annuler'}</button></div>`}
+async function qeTr(qs,from,to){if(!S.sample||!qs.length)return null;
+  const names={fr:'French',en:'English'};
+  const p=`Translate this quiz from ${names[from]} to ${names[to]}. Keep the same number of questions, the same order and the same number of answers; translate only the texts. Answer ONLY with JSON: {"quiz":[{"q":"...","options":["..."]}]}\n`+JSON.stringify({quiz:qs.map(x=>({q:x.q,options:x.options}))});
+  try{const r=await Promise.race([S.sample.json(p),new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),45000))]);const l=r&&r.quiz;
+    if(!Array.isArray(l)||l.length!==qs.length)return null;
+    return qs.map((x,i)=>{const t=l[i]||{},o=Array.isArray(t.options)&&t.options.length===x.options.length?t.options.map(String):x.options;return {q:String(t.q||x.q),options:o,answer:x.answer}})}catch(e){console.warn('trad quiz',e);return null}}
+async function qeAct(a,el){const E=S.qe,en=lang==='en';
+  if(a==='qedit'){const b=qSrc(el.dataset.id);if(!canEditQ(b))return;const base=qeBase(),src=(b.quiz&&(b.quiz[base]||b.quiz.en||b.quiz.fr))||[];
+    S.qe={id:b.id,col:qColOf(b.id),qs:src.map(q=>({q:q.q||'',options:(q.options||[]).map(String).concat(['',''] ).slice(0,Math.max(2,(q.options||[]).length)),answer:+q.answer||0})),msg:''};
+    if(!S.qe.qs.length)S.qe.qs.push({q:'',options:['','','',''],answer:0});
+    openM(qeView());return}
+  if(!E)return;
+  qeRead();E.msg='';
+  if(a==='qecancel'){S.qe=null;closeM();return}
+  if(a==='qeadd'){E.qs.push({q:'',options:['','','',''],answer:0});openM(qeView());setTimeout(()=>{const t=$('qe_q_'+(E.qs.length-1));if(t){t.scrollIntoView({block:'center'});t.focus()}},80);return}
+  const i=+el.dataset.i;
+  if(a==='qedel'){E.qs.splice(i,1);openM(qeView());return}
+  if(a==='qeopt'){E.qs[i].options.push('');openM(qeView());return}
+  if(a==='qeoptdel'){const q=E.qs[i];q.options.pop();if(q.answer>=q.options.length)q.answer=0;openM(qeView());return}
+  if(a==='qesave'){
+    const out=[];
+    for(let k=0;k<E.qs.length;k++){const q=E.qs[k],qt=String(q.q||'').trim();const ok=q.options.map((o,j)=>({o:String(o||'').trim(),j})).filter(x=>x.o);
+      if(!qt&&!ok.length)continue;
+      if(!qt){E.msg=(en?'Question ':'Question ')+(k+1)+(en?': write the question.':' : écrivez la question.');openM(qeView());return}
+      if(ok.length<2){E.msg=(en?'Question ':'Question ')+(k+1)+(en?': write at least 2 answers.':' : écrivez au moins 2 réponses.');openM(qeView());return}
+      const ai=ok.findIndex(x=>x.j===+q.answer);if(ai<0){E.msg=(en?'Question ':'Question ')+(k+1)+(en?': the right answer is empty. Tick a filled answer.':' : la bonne réponse cochée est vide. Cochez une réponse écrite.');openM(qeView());return}
+      out.push({q:qt,options:ok.map(x=>x.o),answer:ai})}
+    const b=qSrc(E.id);if(!b||!canEditQ(b)){E.msg=en?'You cannot edit this quiz.':'Vous ne pouvez pas modifier ce quiz.';openM(qeView());return}
+    if(!out.length&&!(b.quiz&&((b.quiz.en||[]).length||(b.quiz.fr||[]).length))){E.msg=en?'Write at least one question.':'Écrivez au moins une question.';openM(qeView());return}
+    E.busy=true;openM(qeView());
+    const base=qeBase(),other=base==='fr'?'en':'fr';
+    const tr=(await qeTr(out,base,other))||out;
+    const me=myMon();const by=me?me.name:((S.staff||[]).find(x=>x.id===FB.email())?.name||'Direction');
+    const quiz={en:base==='en'?out:tr,fr:base==='fr'?out:tr};
+    try{await S.db.doc(E.col+'/'+E.id).update({quiz,qedit:{by,at:Date.now()}});Object.assign(b,{quiz,qedit:{by,at:Date.now()}});S.qe=null;closeM();flash('✓ '+(en?'Quiz saved':'Quiz enregistré')+' ('+out.length+' questions)')}
+    catch(e){console.warn(e);E.busy=false;E.msg=en?'It could not be saved. Check the Internet and try again.':'Le quiz n’a pas pu être enregistré. Vérifiez Internet et réessayez.';openM(qeView())}
+    return}
+}
+function monQuizView(me){const en=lang==='en',cls=me.classId;
+  const L1=[...S.courses.filter(x=>x.cls===cls).map(x=>[x,en?'Lesson':'Cours']),...S.books.filter(x=>x.cls===cls).map(x=>[x,en?'Book':'Livre']),...S.exams.filter(x=>x.cls===cls).map(x=>[x,en?'Exam':'Examen'])];
+  let h=`<div class="card"><h2>❓ ${en?'Quizzes of my class':'Quiz de ma classe'}</h2><p class="mu">${en?'You can change the questions of the quizzes of your class, or add your own questions about what you taught.':'Vous pouvez changer les questions des quiz de votre classe, ou ajouter vos propres questions sur ce que vous avez enseigné.'}</p></div>`;
+  if(!L1.length)return h+`<div class="card"><p class="mu">${en?'No lesson, book or exam for your class yet. (Lessons given to all classes can be changed only by the Direction.)':'Pas encore de cours, de livre ou d’examen pour votre classe. (Les cours donnés à toutes les classes ne peuvent être modifiés que par la Direction.)'}</p></div>`;
+  return h+L1.map(([b,ty])=>{const n=((b.quiz&&(b.quiz[qeBase()]||b.quiz.en||b.quiz.fr))||[]).length;return `<div class="card"><span class="tag">${ty}</span><h3 style="margin-top:6px">${esc(L(b,'title'))}</h3><p class="mu">${n} question${n>1?'s':''}${b.qedit?` · ${en?'changed by':'modifié par'} ${esc(b.qedit.by||'')}`:''}</p><div class="row">${b.quiz?`<button class="g" data-act="seequiz" data-id="${esc(b.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(b)}</div></div>`}).join('')+`<div class="card"><p class="mu">${en?'Lessons given to all classes can be changed only by the Direction.':'Les cours donnés à toutes les classes ne peuvent être modifiés que par la Direction.'}</p></div>`}
+
 async function act(a,el){
+  if(a.startsWith('qe')){await qeAct(a,el);return}
   if(a.startsWith('adm')){await admAct(a,el);return}
   const id=el.dataset.id,db=S.db||FB.db;
   try{
@@ -1804,7 +1870,7 @@ async function act(a,el){
     return}
   if(a==='mkquiz'){const b=S.books.find(x=>x.id===id);el.disabled=true;S.busy=lang==='en'?'The AI is preparing the quiz…':'L’IA prépare le quiz…';render();
     try{const q=await makeQuiz(b);S.busy='';if(q){await db.doc('books/'+id).update({quiz:q});flash(lang==='en'?'Quiz ready!':'Quiz prêt pour les enfants !')}else flash(t('err'))}catch(e){S.busy='';flash(t('err'))}return}
-  if(a==='seequiz'){const b=qSrc(id),qs=qOf(b,lang)||[];openM(`<h2>${t('quiz')} · ${esc(L(b,'title'))}</h2>${qs.map((q,i)=>`<div class="act"><b>${i+1}. ${esc(q.q)}</b><ul style="margin:4px 0;padding-left:20px">${(q.options||[]).map((o,j)=>`<li style="${j===+q.answer?'color:var(--ok);font-weight:700':''}">${esc(o)}${j===+q.answer?' ✓':''}</li>`).join('')}</ul></div>`).join('')}${openOf(b,lang).map((q,i)=>`<div class="act"><b>✍️ ${qs.length+i+1}. ${esc(q.q)}</b><div class="mu">${lang==='en'?'Expected':'Attendu'} : ${esc(q.key||'')}</div></div>`).join('')}<p><button class="g" data-act="close">OK</button></p>`);return}
+  if(a==='seequiz'){const b=qSrc(id),qs=qOf(b,lang)||[];openM(`<h2>${t('quiz')} · ${esc(L(b,'title'))}</h2>${qs.map((q,i)=>`<div class="act"><b>${i+1}. ${esc(q.q)}</b><ul style="margin:4px 0;padding-left:20px">${(q.options||[]).map((o,j)=>`<li style="${j===+q.answer?'color:var(--ok);font-weight:700':''}">${esc(o)}${j===+q.answer?' ✓':''}</li>`).join('')}</ul></div>`).join('')}${openOf(b,lang).map((q,i)=>`<div class="act"><b>✍️ ${qs.length+i+1}. ${esc(q.q)}</b><div class="mu">${lang==='en'?'Expected':'Attendu'} : ${esc(q.key||'')}</div></div>`).join('')}${qeBtn(b)?`<p>${qeBtn(b)}</p>`:''}<p><button class="g" data-act="close">OK</button></p>`);return}
   if(a==='pview'){stopSpeak();S.asParent=true;S.parentOk=true;S.view='kid';S.kid=id;S.tab='cours';toParentLang();render();scrollTo({top:0});return}
   if(a==='backparent'){stopSpeak();S.asParent=false;S.kid=null;S.view='parent';toParentLang();render();return}
   if(a==='gobible'){S.bib={b:+el.dataset.b,c:+el.dataset.c};S.tab='bible';render();scrollTo({top:0});return}
