@@ -666,7 +666,7 @@ function parentCours(c){const en=lang==='en';
   const st=S.kids.filter(k=>forKid(c,k.id)).map(k=>{const d=isRead(k.id,'c',c.id),r=qRes(c.id,k.id);return `<span class="tag ${d?'ok':'late'}">${esc(k.name)} : ${d?(en?'read':'lu'):(en?'not read':'pas lu')}${r?' · quiz '+(+r.score)+'/'+(+r.total):''}</span>`}).join('');
   return `<div class="card"><span class="tag ${released(c)?'ok':'late'}">${released(c)?(en?'Open':'Ouvert'):'📅 '+(en?'Opens ':'Visible le ')+fmt(c.week)}</span><span class="mu">${c.week?fmt(c.week)+' · ':''}${wkLbl(c)?wkLbl(c)+' · ':''}${esc(toNames(c))}</span><h3 style="margin-top:6px">${esc(L(c,'title'))}</h3><div>${st}</div>
   <details><summary class="mu" style="cursor:pointer;margin-top:6px">${en?'See the lesson':'Voir le cours'}</summary>${lessonBlock(c,lang,true)}</details>
-  <div class="row" style="margin-top:8px">${c.quiz?`<button class="g" data-act="seequiz" data-id="${esc(c.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(c)}${S.sample?`<button class="g" data-act="mkcquiz" data-id="${esc(c.id)}">✨ ${c.quiz?(en?'New quiz':'Nouveau quiz'):(en?'Prepare the quiz':'Préparer le quiz')}</button>`:''}<button class="g" data-act="cdate" data-id="${esc(c.id)}">📅 ${en?'Change date':'Changer la date'}</button>${released(c)?'':`<button class="g" data-act="copennow" data-id="${esc(c.id)}">${en?'Open now':'Ouvrir maintenant'}</button>`}<button class="g" data-act="del" data-c="courses" data-id="${esc(c.id)}">${en?'Delete':'Supprimer'}</button>${c.series&&c.series.i===1?`<button class="g" data-act="delseries" data-id="${esc(c.id)}">${en?'Delete all '+c.series.n+' weeks':'Supprimer les '+c.series.n+' semaines'}</button>`:''}</div></div>`}
+  <div class="row" style="margin-top:8px">${c.quiz?`<button class="g" data-act="seequiz" data-id="${esc(c.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${leBtn(c)}${qeBtn(c)}${S.sample?`<button class="g" data-act="mkcquiz" data-id="${esc(c.id)}">✨ ${c.quiz?(en?'New quiz':'Nouveau quiz'):(en?'Prepare the quiz':'Préparer le quiz')}</button>`:''}<button class="g" data-act="cdate" data-id="${esc(c.id)}">📅 ${en?'Change date':'Changer la date'}</button>${released(c)?'':`<button class="g" data-act="copennow" data-id="${esc(c.id)}">${en?'Open now':'Ouvrir maintenant'}</button>`}<button class="g" data-act="del" data-c="courses" data-id="${esc(c.id)}">${en?'Delete':'Supprimer'}</button>${c.series&&c.series.i===1?`<button class="g" data-act="delseries" data-id="${esc(c.id)}">${en?'Delete all '+c.series.n+' weeks':'Supprimer les '+c.series.n+' semaines'}</button>`:''}</div></div>`}
 async function makePlan(c,bib){
   const ages=S.kids.filter(k=>forKid(c,k.id)).map(k=>k.name+(k.age?' ('+k.age+' years old)':'')).join(', ')+audNote(c);
   return await S.sample.json(`You help a Christian school (a church school for the spiritual growth of its members) teach its students (${ages||'the students'}). The teacher wants a ${c.weeks}-week series of lessons on the theme «${c.title}».
@@ -1388,7 +1388,7 @@ function printEval(cls,e,blank){const en=lang==='en',rows=blank?classKids(cls).m
 /* Espace du moniteur ou de la secrétaire */
 function cstaffView(){const en=lang==='en',me=(S.pubStaff||[]).find(x=>x.id===S.cstaff);
   if(!me)return `<div class="card"><p class="mu">…</p><button class="g" data-act="stuout">↩ ${en?'Sign out':'Sortir'}</button></div>`;
-  const tabs=me.role==='secretaire'?[['rapport',en?'Today’s report':'Rapport du jour'],['rhist',en?'Archives of the class':'Archives de la classe'],['liste',en?'My class':'Ma classe']]:[['eval',en?'Evaluation / recitation':'Évaluation / récitation'],['ehist',en?'Evaluations':'Évaluations'],['mquiz',en?'Quizzes':'Quiz'],['liste',en?'My class':'Ma classe']];
+  const tabs=me.role==='secretaire'?[['rapport',en?'Today’s report':'Rapport du jour'],['rhist',en?'Archives of the class':'Archives de la classe'],['liste',en?'My class':'Ma classe']]:[['eval',en?'Evaluation / recitation':'Évaluation / récitation'],['ehist',en?'Evaluations':'Évaluations'],['mquiz',en?'Lessons and quizzes':'Cours et quiz'],['liste',en?'My class':'Ma classe']];
   const tb=tabs.some(x=>x[0]===S.ctab)?S.ctab:tabs[0][0];
   let h=`<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">${en?'Hello':'Bonjour'} <span class="gold">${esc(me.name)}</span> !</h2><button class="g" data-act="stuout">↩ ${en?'Sign out':'Sortir'}</button></div><p class="mu">${me.role==='moniteur'?'🧑‍🏫':'📋'} ${rname(me.role)} · 🏫 ${esc(clsName(me.classId)||(S.pubCls||[]).find(c=>c.id===me.classId)?.name||'')}</p>
   <div class="tabs">${tabs.map(([v,l])=>`<button class="${tb===v?'on':''}" data-act="ctab" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -1512,15 +1512,62 @@ async function admAct(a,el){const en=lang==='en',db=afs(),u=auid(),id=el.dataset
 function confirmAdm(q){try{return window.confirm(q)}catch(e){return true}}
 
 
+
+/* traduction générique d'un objet (mêmes clés, seulement les textes) */
+async function trJ(obj,from,to,what){if(!S.sample)return null;const names={fr:'French',en:'English'};
+  const p=`Translate these ${what||'texts'} for a Christian church school from ${names[from]} to ${names[to]}. Keep EXACTLY the same JSON structure, the same keys, the same number of items and the same order; translate only the text values; keep Bible references. Answer ONLY with JSON: {"data": <the translated value>}\n`+JSON.stringify({data:obj});
+  try{const r=await Promise.race([S.sample.json(p),new Promise((_,rj)=>setTimeout(()=>rj(new Error('timeout')),60000))]);const d=r&&r.data;
+    const same=(a,b)=>Array.isArray(a)?Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>same(x,b[i])):(a&&typeof a==='object')?(b&&typeof b==='object'&&Object.keys(a).every(k=>same(a[k],b[k]))):typeof b===typeof a;
+    return same(obj,d)?d:null}catch(e){console.warn('trad',e);return null}}
+
+/* ---------- MODIFIER LE CONTENU D'UN COURS (après l'IA) ---------- */
+function leBtn(c){return canEditQ(c)?`<button class="g" data-act="ledit" data-id="${esc(c.id)}">📝 ${lang==='en'?'Edit the lesson':'Modifier le cours'}</button>`:''}
+function leRead(){const E=S.le;if(!E)return;const v=id=>$(id)?$(id).value:null;
+  if(E.plain){const b=v('le_body');if(b!=null)E.body=b;return}
+  for(const f of ['verse','intro','application','prayer']){const x=v('le_'+f);if(x!=null)E.d[f]=x}
+  E.d.sections=E.d.sections.map((s,i)=>({title:v('le_st_'+i)??s.title,text:v('le_sx_'+i)??s.text}))}
+function leView(){const E=S.le,en=lang==='en',c=S.courses.find(x=>x.id===E.id);
+  let h=`<h2>📝 ${en?'Edit the lesson':'Modifier le cours'}</h2><p class="mu">${esc(c?L(c,'title'):'')}</p><p class="mu">${en?'Correct or complete what the AI wrote. Your changes are translated for the other languages when you save.':'Corrigez ou complétez ce que l’IA a écrit. Vos changements sont traduits pour les autres langues à l’enregistrement.'}</p>${E.msg?`<p class="bad">${esc(E.msg)}</p>`:''}`;
+  if(E.plain)h+=`<label class="l" for="le_body">${en?'The lesson':'Le cours'}</label><textarea id="le_body" style="min-height:260px">${esc(E.body||'')}</textarea>`;
+  else{const d=E.d;
+    h+=`<label class="l" for="le_verse">${en?'Key verse':'Verset clé'}</label><textarea id="le_verse" rows="2">${esc(d.verse||'')}</textarea>
+    <label class="l" for="le_intro">${en?'Introduction':'Introduction'}</label><textarea id="le_intro" rows="3">${esc(d.intro||'')}</textarea>
+    ${d.sections.map((x,i)=>`<div class="act" style="border:1px solid var(--line,#333);border-radius:12px;padding:10px;margin:10px 0"><div class="row" style="justify-content:space-between"><b>${en?'Part':'Partie'} ${i+1}</b><button class="g" data-act="lesdel" data-i="${i}">🗑 ${en?'Remove':'Retirer'}</button></div>
+      <label class="l" for="le_st_${i}">${en?'Title':'Titre'}</label><input type="text" id="le_st_${i}" value="${esc(x.title||'')}">
+      <label class="l" for="le_sx_${i}">${en?'Text':'Texte'}</label><textarea id="le_sx_${i}" style="min-height:120px">${esc(x.text||'')}</textarea></div>`).join('')}
+    <p><button class="g" data-act="lesadd">➕ ${en?'Add a part':'Ajouter une partie'}</button></p>
+    <label class="l" for="le_application">${en?'This week, I will…':'Cette semaine, je vais…'}</label><textarea id="le_application" rows="2">${esc(d.application||'')}</textarea>
+    <label class="l" for="le_prayer">${en?'Prayer':'Prière'}</label><textarea id="le_prayer" rows="2">${esc(d.prayer||'')}</textarea>`}
+  return h+`<div class="row" style="margin-top:12px"><button class="b" data-act="lesave" ${E.busy?'disabled':''}>${E.busy?(en?'Saving…':'Enregistrement…'):(en?'Save the lesson':'Enregistrer le cours')}</button><button class="g" data-act="lecancel">${en?'Cancel':'Annuler'}</button></div>`}
+async function leAct(a,el){const en=lang==='en';
+  if(a==='ledit'){const c=S.courses.find(x=>x.id===el.dataset.id);if(!canEditQ(c))return;const base=qeBase(),e=c.lesson&&(c.lesson[base]||c.lesson.en||c.lesson.fr);
+    S.le=e?{id:c.id,plain:false,d:{verse:e.verse||'',intro:e.intro||'',sections:(e.sections||[]).map(x=>({title:x.title||'',text:x.text||''})),application:e.application||'',prayer:e.prayer||''}}:{id:c.id,plain:true,body:c.body||''};
+    openM(leView());$('mbox').style.width='min(680px,100%)';return}
+  const E=S.le;if(!E)return;leRead();E.msg='';const i=+el.dataset.i;
+  if(a==='lecancel'){S.le=null;closeM();return}
+  if(a==='lesadd'){E.d.sections.push({title:'',text:''});openM(leView());$('mbox').style.width='min(680px,100%)';setTimeout(()=>{const t=$('le_st_'+(E.d.sections.length-1));if(t){t.scrollIntoView({block:'center'});t.focus()}},80);return}
+  if(a==='lesdel'){E.d.sections.splice(i,1);openM(leView());$('mbox').style.width='min(680px,100%)';return}
+  if(a==='lesave'){const c=S.courses.find(x=>x.id===E.id);if(!c||!canEditQ(c))return;
+    const me=myMon(),by=me?me.name:((S.staff||[]).find(x=>x.id===FB.email())?.name||'Direction'),upd={ledit:{by,at:Date.now()}};
+    if(E.plain){const t=String(E.body||'').trim();if(!t){E.msg=en?'The lesson is empty.':'Le cours est vide.';openM(leView());return}upd.body=t}
+    else{const d={verse:E.d.verse.trim(),intro:E.d.intro.trim(),sections:E.d.sections.map(x=>({title:String(x.title||'').trim(),text:String(x.text||'').trim()})).filter(x=>x.title||x.text),application:E.d.application.trim(),prayer:E.d.prayer.trim()};
+      if(!d.intro&&!d.sections.length){E.msg=en?'The lesson is empty.':'Le cours est vide.';openM(leView());return}
+      E.busy=true;openM(leView());const base=qeBase(),other=base==='fr'?'en':'fr';
+      const tr=(await trJ(d,base,other,'Bible lesson'))||d;
+      upd.lesson={...(c.lesson||{}),[base]:{...((c.lesson||{})[base]||{}),...d},[other]:{...((c.lesson||{})[other]||{}),...tr}}}
+    try{await S.db.doc('courses/'+E.id).update(upd);Object.assign(c,upd);S.le=null;closeM();flash('✓ '+(en?'Lesson saved':'Cours enregistré'))}
+    catch(e){console.warn(e);E.busy=false;E.msg=en?'It could not be saved. Check the Internet and try again.':'Le cours n’a pas pu être enregistré. Vérifiez Internet et réessayez.';openM(leView())}}}
+
+
 /* ---------- MODIFIER UN QUIZ (Direction, et moniteur pour sa classe) ---------- */
 const qColOf=id=>S.exams.some(x=>x.id===id)?'exams':S.courses.some(x=>x.id===id)?'courses':S.books.some(x=>x.id===id)?'books':'';
 function myMon(){if(!S.cstaff||S.isParent)return null;const me=(S.pubStaff||[]).find(x=>x.id===S.cstaff);return me&&me.role==='moniteur'?me:null}
 function canEditQ(b){if(!b)return false;if(S.isParent&&S.view==='parent')return true;const m=myMon();return !!(m&&b.cls&&b.cls!=='all'&&b.cls===m.classId)}
 const qeBase=()=>lang==='en'?'en':'fr';
-function qeBtn(b){return canEditQ(b)?`<button class="g" data-act="qedit" data-id="${esc(b.id)}">✏️ ${lang==='en'?(b.quiz?'Edit the quiz':'Write a quiz'):(b.quiz?'Modifier le quiz':'Écrire un quiz')}</button>`:''}
-function qeRead(){const E=S.qe;if(!E)return;E.qs=E.qs.map((q,i)=>{const qq=$('qe_q_'+i);if(!qq)return q;const opts=q.options.map((o,j)=>{const el=$('qe_o_'+i+'_'+j);return el?el.value:o});const r=document.querySelector(`input[name="qe_a_${i}"]:checked`);return {q:qq.value,options:opts,answer:r?+r.value:+q.answer||0}})}
+function qeBtn(b){if(!canEditQ(b))return '';const x=S.exams.includes(b);return `<button class="g" data-act="qedit" data-id="${esc(b.id)}">✏️ ${lang==='en'?(x?'Edit the exam':b.quiz?'Edit the quiz':'Write a quiz'):(x?'Modifier l’examen':b.quiz?'Modifier le quiz':'Écrire un quiz')}</button>`}
+function qeRead(){const E=S.qe;if(!E)return;if(E.op)E.op=E.op.map((o,i)=>({q:$('qe_w_'+i)?$('qe_w_'+i).value:o.q,key:$('qe_k_'+i)?$('qe_k_'+i).value:o.key}));E.qs=E.qs.map((q,i)=>{const qq=$('qe_q_'+i);if(!qq)return q;const opts=q.options.map((o,j)=>{const el=$('qe_o_'+i+'_'+j);return el?el.value:o});const r=document.querySelector(`input[name="qe_a_${i}"]:checked`);return {q:qq.value,options:opts,answer:r?+r.value:+q.answer||0}})}
 function qeView(){const E=S.qe,en=lang==='en',b=qSrc(E.id);
-  return `<h2>✏️ ${en?'Edit the quiz':'Modifier le quiz'}</h2><p class="mu">${esc(b?L(b,'title'):'')}</p>
+  return `<h2>✏️ ${E.col==='exams'?(en?'Edit the exam':'Modifier l’examen'):(en?'Edit the quiz':'Modifier le quiz')}</h2><p class="mu">${esc(b?L(b,'title'):'')}</p>
   <p class="mu">${en?'Change a question, add your own questions, remove the ones you do not want. Tick the right answer of each question.':'Changez une question, ajoutez vos propres questions, retirez celles que vous ne voulez pas. Cochez la bonne réponse de chaque question.'}</p>
   ${E.msg?`<p class="bad">${esc(E.msg)}</p>`:''}
   ${E.qs.map((q,i)=>`<div class="act" style="border:1px solid var(--line,#333);border-radius:12px;padding:10px;margin:10px 0">
@@ -1530,6 +1577,12 @@ function qeView(){const E=S.qe,en=lang==='en',b=qSrc(E.id);
     <div class="row" style="margin-top:6px">${q.options.length<6?`<button class="g" data-act="qeopt" data-i="${i}">➕ ${en?'Another answer':'Une autre réponse'}</button>`:''}${q.options.length>2?`<button class="g" data-act="qeoptdel" data-i="${i}">➖ ${en?'Remove the last answer':'Retirer la dernière réponse'}</button>`:''}</div>
     <p class="mu" style="margin:4px 0 0">● = ${en?'right answer':'bonne réponse'}</p></div>`).join('')||`<p class="mu">${en?'No question yet.':'Aucune question pour l’instant.'}</p>`}
   <p><button class="g" data-act="qeadd">➕ ${en?'Add a question':'Ajouter une question'}</button></p>
+  ${E.op?`<h3 style="margin-top:14px">✍️ ${en?'Written questions (the student explains in his own words)':'Questions écrites (l’élève explique avec ses mots)'}</h3>
+  ${E.op.map((o,i)=>`<div class="act" style="border:1px solid var(--line,#333);border-radius:12px;padding:10px;margin:10px 0">
+    <div class="row" style="justify-content:space-between"><b>${en?'Written question':'Question écrite'} ${i+1}</b><button class="g" data-act="qewdel" data-i="${i}">🗑 ${en?'Remove':'Retirer'}</button></div>
+    <label class="l" for="qe_w_${i}">${en?'The question':'La question'}</label><textarea id="qe_w_${i}" rows="2">${esc(o.q||'')}</textarea>
+    <label class="l" for="qe_k_${i}">${en?'Expected answer (key points, used for the correction)':'Réponse attendue (points clés, pour la correction)'}</label><textarea id="qe_k_${i}" rows="2">${esc(o.key||'')}</textarea></div>`).join('')}
+  <p><button class="g" data-act="qewadd">➕ ${en?'Add a written question':'Ajouter une question écrite'}</button></p>`:''}
   <div class="row"><button class="b" data-act="qesave" ${E.busy?'disabled':''}>${E.busy?(en?'Saving…':'Enregistrement…'):(en?'Save the quiz':'Enregistrer le quiz')}</button><button class="g" data-act="qecancel">${en?'Cancel':'Annuler'}</button></div>`}
 async function qeTr(qs,from,to){if(!S.sample||!qs.length)return null;
   const names={fr:'French',en:'English'};
@@ -1540,7 +1593,8 @@ async function qeTr(qs,from,to){if(!S.sample||!qs.length)return null;
 async function qeAct(a,el){const E=S.qe,en=lang==='en';
   if(a==='qedit'){const b=qSrc(el.dataset.id);if(!canEditQ(b))return;const base=qeBase(),src=(b.quiz&&(b.quiz[base]||b.quiz.en||b.quiz.fr))||[];
     S.qe={id:b.id,col:qColOf(b.id),qs:src.map(q=>({q:q.q||'',options:(q.options||[]).map(String).concat(['',''] ).slice(0,Math.max(2,(q.options||[]).length)),answer:+q.answer||0})),msg:''};
-    if(!S.qe.qs.length)S.qe.qs.push({q:'',options:['','','',''],answer:0});
+    if(S.qe.col==='exams'){const ob=(b.open&&(b.open[base]||b.open.en||b.open.fr))||[];S.qe.op=ob.map(o=>({q:o.q||'',key:o.key||''}))}
+    if(!S.qe.qs.length&&!(S.qe.op&&S.qe.op.length))S.qe.qs.push({q:'',options:['','','',''],answer:0});
     openM(qeView());return}
   if(!E)return;
   qeRead();E.msg='';
@@ -1548,6 +1602,8 @@ async function qeAct(a,el){const E=S.qe,en=lang==='en';
   if(a==='qeadd'){E.qs.push({q:'',options:['','','',''],answer:0});openM(qeView());setTimeout(()=>{const t=$('qe_q_'+(E.qs.length-1));if(t){t.scrollIntoView({block:'center'});t.focus()}},80);return}
   const i=+el.dataset.i;
   if(a==='qedel'){E.qs.splice(i,1);openM(qeView());return}
+  if(a==='qewadd'){E.op.push({q:'',key:''});openM(qeView());setTimeout(()=>{const t=$('qe_w_'+(E.op.length-1));if(t){t.scrollIntoView({block:'center'});t.focus()}},80);return}
+  if(a==='qewdel'){E.op.splice(i,1);openM(qeView());return}
   if(a==='qeopt'){E.qs[i].options.push('');openM(qeView());return}
   if(a==='qeoptdel'){const q=E.qs[i];q.options.pop();if(q.answer>=q.options.length)q.answer=0;openM(qeView());return}
   if(a==='qesave'){
@@ -1558,25 +1614,30 @@ async function qeAct(a,el){const E=S.qe,en=lang==='en';
       if(ok.length<2){E.msg=(en?'Question ':'Question ')+(k+1)+(en?': write at least 2 answers.':' : écrivez au moins 2 réponses.');openM(qeView());return}
       const ai=ok.findIndex(x=>x.j===+q.answer);if(ai<0){E.msg=(en?'Question ':'Question ')+(k+1)+(en?': the right answer is empty. Tick a filled answer.':' : la bonne réponse cochée est vide. Cochez une réponse écrite.');openM(qeView());return}
       out.push({q:qt,options:ok.map(x=>x.o),answer:ai})}
+    let wout=null;if(E.op){wout=[];for(let k=0;k<E.op.length;k++){const o=E.op[k],qt=String(o.q||'').trim(),ky=String(o.key||'').trim();if(!qt&&!ky)continue;
+      if(!qt){E.msg=(en?'Written question ':'Question écrite ')+(k+1)+(en?': write the question.':' : écrivez la question.');openM(qeView());return}
+      wout.push({q:qt,key:ky})}}
     const b=qSrc(E.id);if(!b||!canEditQ(b)){E.msg=en?'You cannot edit this quiz.':'Vous ne pouvez pas modifier ce quiz.';openM(qeView());return}
-    if(!out.length&&!(b.quiz&&((b.quiz.en||[]).length||(b.quiz.fr||[]).length))){E.msg=en?'Write at least one question.':'Écrivez au moins une question.';openM(qeView());return}
+    if(!out.length&&!(wout&&wout.length)&&!(b.quiz&&((b.quiz.en||[]).length||(b.quiz.fr||[]).length))){E.msg=en?'Write at least one question.':'Écrivez au moins une question.';openM(qeView());return}
     E.busy=true;openM(qeView());
     const base=qeBase(),other=base==='fr'?'en':'fr';
     const tr=(await qeTr(out,base,other))||out;
     const me=myMon();const by=me?me.name:((S.staff||[]).find(x=>x.id===FB.email())?.name||'Direction');
-    const quiz={en:base==='en'?out:tr,fr:base==='fr'?out:tr};
-    try{await S.db.doc(E.col+'/'+E.id).update({quiz,qedit:{by,at:Date.now()}});Object.assign(b,{quiz,qedit:{by,at:Date.now()}});S.qe=null;closeM();flash('✓ '+(en?'Quiz saved':'Quiz enregistré')+' ('+out.length+' questions)')}
+    const quiz={en:base==='en'?out:tr,fr:base==='fr'?out:tr};const upd={quiz,qedit:{by,at:Date.now()}};
+    if(wout){const wt=(await trJ(wout,base,other,'written exam questions with expected key points'))||wout;upd.open={en:base==='en'?wout:wt,fr:base==='fr'?wout:wt}}
+    try{await S.db.doc(E.col+'/'+E.id).update(upd);Object.assign(b,upd);S.qe=null;closeM();flash('✓ '+(en?'Quiz saved':'Quiz enregistré')+' ('+out.length+' questions)')}
     catch(e){console.warn(e);E.busy=false;E.msg=en?'It could not be saved. Check the Internet and try again.':'Le quiz n’a pas pu être enregistré. Vérifiez Internet et réessayez.';openM(qeView())}
     return}
 }
 function monQuizView(me){const en=lang==='en',cls=me.classId;
   const L1=[...S.courses.filter(x=>x.cls===cls).map(x=>[x,en?'Lesson':'Cours']),...S.books.filter(x=>x.cls===cls).map(x=>[x,en?'Book':'Livre']),...S.exams.filter(x=>x.cls===cls).map(x=>[x,en?'Exam':'Examen'])];
-  let h=`<div class="card"><h2>❓ ${en?'Quizzes of my class':'Quiz de ma classe'}</h2><p class="mu">${en?'You can change the questions of the quizzes of your class, or add your own questions about what you taught.':'Vous pouvez changer les questions des quiz de votre classe, ou ajouter vos propres questions sur ce que vous avez enseigné.'}</p></div>`;
+  let h=`<div class="card"><h2>❓ ${en?'Lessons and quizzes of my class':'Cours et quiz de ma classe'}</h2><p class="mu">${en?'You can correct a lesson written by the AI, change the questions of the quizzes and exams of your class, or add your own questions about what you taught.':'Vous pouvez corriger un cours écrit par l’IA, changer les questions des quiz et des examens de votre classe, ou ajouter vos propres questions sur ce que vous avez enseigné.'}</p></div>`;
   if(!L1.length)return h+`<div class="card"><p class="mu">${en?'No lesson, book or exam for your class yet. (Lessons given to all classes can be changed only by the Direction.)':'Pas encore de cours, de livre ou d’examen pour votre classe. (Les cours donnés à toutes les classes ne peuvent être modifiés que par la Direction.)'}</p></div>`;
-  return h+L1.map(([b,ty])=>{const n=((b.quiz&&(b.quiz[qeBase()]||b.quiz.en||b.quiz.fr))||[]).length;return `<div class="card"><span class="tag">${ty}</span><h3 style="margin-top:6px">${esc(L(b,'title'))}</h3><p class="mu">${n} question${n>1?'s':''}${b.qedit?` · ${en?'changed by':'modifié par'} ${esc(b.qedit.by||'')}`:''}</p><div class="row">${b.quiz?`<button class="g" data-act="seequiz" data-id="${esc(b.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(b)}</div></div>`}).join('')+`<div class="card"><p class="mu">${en?'Lessons given to all classes can be changed only by the Direction.':'Les cours donnés à toutes les classes ne peuvent être modifiés que par la Direction.'}</p></div>`}
+  return h+L1.map(([b,ty])=>{const n=((b.quiz&&(b.quiz[qeBase()]||b.quiz.en||b.quiz.fr))||[]).length;return `<div class="card"><span class="tag">${ty}</span><h3 style="margin-top:6px">${esc(L(b,'title'))}</h3><p class="mu">${n} question${n>1?'s':''}${b.qedit?` · ${en?'changed by':'modifié par'} ${esc(b.qedit.by||'')}`:''}</p><div class="row">${b.quiz?`<button class="g" data-act="seequiz" data-id="${esc(b.id)}">${en?'See the quiz':'Voir le quiz'}</button>`:''}${qeBtn(b)}${b.lesson||b.body?(S.courses.includes(b)?leBtn(b):''):''}</div></div>`}).join('')+`<div class="card"><p class="mu">${en?'Lessons given to all classes can be changed only by the Direction.':'Les cours donnés à toutes les classes ne peuvent être modifiés que par la Direction.'}</p></div>`}
 
 async function act(a,el){
   if(a.startsWith('qe')){await qeAct(a,el);return}
+  if(a.startsWith('le')&&['ledit','lecancel','lesadd','lesdel','lesave'].includes(a)){await leAct(a,el);return}
   if(a.startsWith('adm')){await admAct(a,el);return}
   const id=el.dataset.id,db=S.db||FB.db;
   try{

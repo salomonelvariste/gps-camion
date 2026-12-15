@@ -59,7 +59,7 @@ service cloud.firestore {
       allow delete: if signed() && request.auth.token.get('email_verified', false) == true
         && get(/databases/$(database)/documents/churches/$(resource.data.cid)/staff/$(request.auth.token.get('email', '').lower())).data.get('role', '') == 'surintendant';
     }
-    // MONITEUR : peut modifier seulement le quiz (questions) des cours, livres et examens de SA classe
+    // MONITEUR : peut modifier seulement le contenu (cours, quiz, questions d'examen) des cours, livres et examens de SA classe
     function monOf(ch, cls) {
       let sp = /databases/$(database)/documents/churches/$(ch)/students/$(request.auth.uid);
       return signed() && cls is string && cls != '' && cls != 'all' && exists(sp)
@@ -71,7 +71,7 @@ service cloud.firestore {
     }
     match /churches/{ch}/{col}/{id} {
       allow update: if col in ['courses', 'books', 'exams'] && monOf(ch, resource.data.get('cls', ''))
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quiz', 'qedit']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quiz', 'qedit', 'open', 'lesson', 'ledit', 'body']);
     }
     // Retrouver les églises dont on fait partie de la Direction
     match /{path=**}/staff/{e} {
