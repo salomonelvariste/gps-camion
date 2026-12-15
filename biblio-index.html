@@ -1451,6 +1451,51 @@ $('bibB').addEventListener('click',e=>{if(e.target.closest('[data-bd]'))bdGo()},
 $('bibB').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='bdQ'){e.preventDefault();bdGo()}});
 window.__svOpen=svOpen;window.__svDbg={st:()=>({playing,pi}),halt:()=>{halt();ui()}};
 
+/* ---- Recherche dans la Bible ---- */
+const SR={fr:{t:'🔎 Chercher dans la Bible',h:'Écrivez un mot, une phrase dont vous vous souvenez, ou une référence (par exemple : Jean 3:16).',ph:'Mot, phrase ou référence…',go:'Chercher',ai:'🤖 Je ne me souviens pas des mots exacts',aih:'Décrivez le verset avec vos mots (par exemple : « Dieu a tant aimé le monde »).',load:'Recherche dans toute la Bible…',none:'Aucun verset trouvé. Essayez un autre mot, ou le bouton 🤖.',n:'versets trouvés',more:'Voir plus de résultats',few:'Écrivez au moins 2 lettres.',aires:'Versets proposés par l’IA (texte de votre Bible) :',err:'Ça n’a pas marché. Vérifiez Internet et réessayez.',open:'Ouvrir'},
+en:{t:'🔎 Search the Bible',h:'Write a word, a phrase you remember, or a reference (for example: John 3:16).',ph:'Word, phrase or reference…',go:'Search',ai:'🤖 I don’t remember the exact words',aih:'Describe the verse in your own words (for example: “God so loved the world”).',load:'Searching the whole Bible…',none:'No verse found. Try another word, or the 🤖 button.',n:'verses found',more:'See more results',few:'Write at least 2 letters.',aires:'Verses suggested by the AI (text of your Bible):',err:'It did not work. Check the Internet and try again.',open:'Open'},
+es:{t:'🔎 Buscar en la Biblia',h:'Escriba una palabra, una frase que recuerde, o una referencia (por ejemplo: Juan 3:16).',ph:'Palabra, frase o referencia…',go:'Buscar',ai:'🤖 No recuerdo las palabras exactas',aih:'Describa el versículo con sus palabras (por ejemplo: «de tal manera amó Dios al mundo»).',load:'Buscando en toda la Biblia…',none:'No se encontró ningún versículo. Pruebe otra palabra, o el botón 🤖.',n:'versículos encontrados',more:'Ver más resultados',few:'Escriba al menos 2 letras.',aires:'Versículos propuestos por la IA (texto de su Biblia):',err:'No funcionó. Revise Internet y vuelva a intentarlo.',open:'Abrir'},
+ht:{t:'🔎 Chèche nan Bib la',h:'Ekri yon mo, yon fraz ou sonje, oswa yon referans (pa egzanp : Jan 3:16).',ph:'Mo, fraz oswa referans…',go:'Chèche',ai:'🤖 Mwen pa sonje mo egzak yo',aih:'Dekri vèsè a ak pwòp mo pa w (pa egzanp : « Bondye sitèlman renmen moun »).',load:'N ap chèche nan tout Bib la…',none:'Nou pa jwenn okenn vèsè. Eseye yon lòt mo, oswa bouton 🤖 a.',n:'vèsè jwenn',more:'Wè plis rezilta',few:'Ekri omwen 2 lèt.',aires:'Vèsè IA a pwopoze (tèks Bib ou a) :',err:'Sa pa mache. Tcheke Entènèt epi eseye ankò.',open:'Louvri'}};
+const SRt=()=>SR[BLANG]||SR.fr;
+const nrm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[’`]/g,"'").replace(/[^\p{L}\p{N}']+/gu,' ').replace(/'/g,' ').trim();
+const ALLV={};
+async function loadAll(l,onp){if(ALLV[l])return ALLV[l];let n=0;const out=[];
+  await Promise.all(BC.map(async(c,bi)=>{let d;for(let t=0;t<3;t++){try{d=await getBook(l,c);break}catch(e){if(t===2)throw e}}d.forEach((vs,ci)=>vs.forEach((x,vi)=>{if(x)out.push([bi,c,ci+1,vi+1,x,' '+nrm(x)+' '])}));n++;onp&&onp(n)}));
+  out.sort((a,b)=>a[0]-b[0]||a[2]-b[2]||a[3]-b[3]);return ALLV[l]=out}
+function findBook(q,l){const qn=nrm(q).replace(/\s+/g,'');if(!qn)return null;let best=null;
+  for(const L of [l,'fr','en','es','ht']){const B0=BN[L]||[],names=Array.isArray(B0)?B0:String(B0).split('|');names.forEach((nm,i)=>{const k=nrm(nm).replace(/\s+/g,'');if(k===qn||(qn.length>=3&&k.startsWith(qn))){if(!best||k===qn)best=BC[i]}});if(best)return best}
+  const c=qn.toUpperCase();return BC.includes(c)?c:null}
+function parseRef(q,l){const m=String(q).trim().match(/^(\d?\s*[\p{L}][\p{L}\s.]*?)\s*(\d+)(?:(?:\s*[:.,]\s*|\s+)(\d+))?\s*$/u);if(!m)return null;const c=findBook(m[1],l);if(!c)return null;return {c,ch:+m[2],v:m[3]?+m[3]:0}}
+async function goVerse(l,c,ch,v){await openCh(l,c,ch);if(!v)return;let t=0;const tick=()=>{const s=document.querySelector('#rd [data-k="'+v+'"]');if(s){s.scrollIntoView({block:'center'});s.classList.add('svsel');setTimeout(()=>s.classList.remove('svsel'),4000);return}if(++t<40)setTimeout(tick,150)};setTimeout(tick,200)}
+function hiTxt(x,words){let h=esc(x);for(const w of words){if(w.length<2)continue;const re=new RegExp('('+w.split('').map(ch=>{const base=ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const v={a:'aàâäáã',e:'eéèêë',i:'iîïí',o:'oôöóò',u:'uùûüú',c:'cç',n:'nñ'}[ch];return v?'['+v+v.toUpperCase()+']':base}).join('')+')','gi');h=h.replace(re,'<mark>$1</mark>')}return h}
+let SRS={q:'',res:[],shown:0,words:[]};
+function resRow(r,words){return `<button class="bsr-r" data-sl="${r[1]}|${r[2]}|${r[3]}" style="display:block;width:100%;text-align:left;margin:6px 0;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit;padding:8px 12px;font-size:16px;line-height:1.5"><b>${esc(bname(BLANG,r[1]))} ${r[2]}:${r[3]}</b><br>${hiTxt(r[4],words)}</button>`}
+function drawRes(){const t=SRt(),el=$('bsrRes');if(!el)return;const {res,shown,words}=SRS;
+  if(!res.length){el.innerHTML=`<p>${esc(t.none)}</p>`;return}
+  el.innerHTML=`<p class="hint"><b>${res.length}</b> ${esc(t.n)}</p>`+res.slice(0,shown).map(r=>resRow(r,words)).join('')+(res.length>shown?`<button data-sm="1" style="min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit;padding:0 14px;font-weight:600">${esc(t.more)}</button>`:'')}
+async function doSearch(){const t=SRt(),q=($('bsrQ').value||'').trim(),el=$('bsrRes');if(!q)return;
+  const r=parseRef(q,BLANG);if(r&&r.ch){try{const d=await getBook(BLANG,r.c);if(d[r.ch-1]){goVerse(BLANG,r.c,r.ch,r.v);return}}catch(e){}}
+  const words=nrm(q).split(' ').filter(Boolean);if(nrm(q).replace(/\s/g,'').length<2){el.innerHTML=`<p>${esc(t.few)}</p>`;return}
+  el.innerHTML=`<p class="hint">${esc(t.load)} <span id="bsrP"></span></p>`;let all;
+  try{all=await loadAll(BLANG,n=>{const p=$('bsrP');if(p)p.textContent=Math.round(n/66*100)+' %'})}catch(e){el.innerHTML=`<p>${esc(t.err)}</p>`;return}
+  const phrase=' '+nrm(q)+' ',ws=words.map(w=>' '+w);
+  const hit=all.filter(v=>ws.every(w=>v[5].includes(w)));
+  const exact=hit.filter(v=>v[5].includes(phrase)),rest=hit.filter(v=>!v[5].includes(phrase));
+  SRS={q,res:exact.concat(rest),shown:40,words,lang:BLANG};drawRes()}
+async function aiSearch(){const t=SRt(),q=($('bsrQ').value||'').trim(),el=$('bsrRes');if(!q){$('bsrQ').placeholder=t.aih;$('bsrQ').focus();el.innerHTML=`<p class="hint">${esc(t.aih)}</p>`;return}
+  el.innerHTML=`<p class="hint">${esc(S$(BLANG).think)}</p>`;let d;
+  try{d=await aiJ(`A church member remembers something about a Bible verse but not the exact words. What he remembers (in ${LNAME[BLANG]||'French'}): «${q}». Find the 1 to 6 Bible verses that best match (most likely first). Use these book codes: ${BC.join(' ')}. Only give real verses you are sure of. Answer ONLY with JSON: {"refs":[{"b":"JHN","c":3,"v":16}]}`)}catch(e){el.innerHTML=`<p>${esc(t.err)}</p>`;return}
+  const out=[];for(const r of (d&&d.refs)||[]){const c=String(r.b||'').toUpperCase();if(!BC.includes(c))continue;try{const bk=await getBook(BLANG,c);const x=(bk[(+r.c||0)-1]||[])[(+r.v||0)-1];if(x)out.push([BC.indexOf(c),c,+r.c,+r.v,x])}catch(e){}}
+  if(!out.length){el.innerHTML=`<p>${esc(t.none)}</p>`;return}
+  el.innerHTML=`<p class="hint">${esc(t.aires)}</p>`+out.map(r=>resRow(r,[])).join('')+`<p class="hint">${esc(S$(BLANG).ai)}</p>`}
+const _bib8=bibUI;bibUI=async function(){await _bib8();try{const el=$('bibB');if(!el||$('bsrQ'))return;const t=SRt();
+  el.insertAdjacentHTML('afterbegin',`<div class="card" style="margin-bottom:12px"><h3 class="bl-h" style="margin-top:0">${esc(t.t)}</h3><p class="hint" style="margin-top:0">${esc(t.h)}</p><div class="bl-dict"><input type="search" id="bsrQ" placeholder="${esc(t.ph)}" enterkeyhint="search" aria-label="${esc(t.ph)}"><button data-bsr="1">${esc(t.go)}</button></div><button data-bsrai="1" style="min-height:46px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:inherit;padding:0 14px;font-weight:600;width:100%;text-align:left">${esc(t.ai)}</button><div id="bsrRes" aria-live="polite"></div></div>`);
+  if(SRS.q&&SRS.lang===BLANG){$('bsrQ').value=SRS.q;drawRes()}}catch(e){}};
+$('bibB').addEventListener('click',e=>{if(e.target.closest('[data-bsr]')){SRS.lang=BLANG;doSearch();return}if(e.target.closest('[data-bsrai]')){aiSearch();return}
+  if(e.target.closest('[data-sm]')){SRS.shown+=40;drawRes();return}
+  const r=e.target.closest('[data-sl]');if(r){const [c,ch,v]=r.dataset.sl.split('|');goVerse(BLANG,c,+ch,+v)}},true);
+$('bibB').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='bsrQ'){e.preventDefault();SRS.lang=BLANG;doSearch()}});
+
 }
 
 /* ---- lecture des photos par l'IA (meilleure qualité), Tesseract en secours ---- */
