@@ -1304,6 +1304,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 #bs table{border-collapse:collapse;width:100%;font-size:15px}#bs td{border-bottom:1px solid var(--line);padding:6px 4px}#bs td:last-child{text-align:right;white-space:nowrap;font-weight:700}
 .bl-dict{display:flex;gap:8px;margin:6px 0 12px}.bl-dict input{flex:1;min-height:48px;border-radius:12px;border:2px solid var(--line);padding:0 12px;font-size:17px;background:var(--card);color:var(--ink)}
 body.bs-on{overflow:hidden}
+#bs .svtip{font-weight:700;font-size:13px}
 #rd [data-k].svsel{background:color-mix(in srgb,var(--gold) 45%,transparent);border-radius:4px;box-shadow:0 0 0 2px color-mix(in srgb,var(--gold) 45%,transparent)}
 #bs .bsfoc{background:color-mix(in srgb,var(--gold) 30%,transparent);border-radius:8px;padding:6px 10px;margin:6px 0;font-weight:600}
 #selPop .spb{border-color:var(--gold)!important}
@@ -1383,21 +1384,22 @@ if(!$('bsR')||SV.mode!=='places')return;
 if(!L0.length){$('bsR').innerHTML=`<p>${esc(t.noplace)}</p>`;return}
 const ty=x=>(t.type&&t.type[x])||String(x||'').replace(/_/g,' ');
 let h=`<p class="hint">${esc(inV?t.vplaces:(t.noplace+' '+t.chplaces))}</p><div id="bsMap" role="img" aria-label="${esc(t.map)}"></div>`;
-h+=L0.map(([id,p])=>{const dj=Math.round(hav(JERU,[p[2],p[3]]));return `<div class="bsc"><b style="font-size:18px">📍 <span data-pn="${esc(id)}">${esc(p[0])}</span></b> <small>· ${esc(ty(p[1]))}</small><p style="margin:4px 0">${esc(t.today)} : <b>${esc(p[4]||'?')}</b> <small>(${esc(conf(p[5],t))})</small></p><p style="margin:4px 0">${esc(t.fromJ)} : <b>${dj} ${t.km}</b> <small>· ${p[2].toFixed(3)}, ${p[3].toFixed(3)}</small></p><button data-s="place" data-a="${esc(id)}">${esc(t.hist)}</button></div>`}).join('');
-if(L0.length>1){const pairs=[];for(let i=0;i<L0.length&&pairs.length<15;i++)for(let j=i+1;j<L0.length&&pairs.length<15;j++)pairs.push([[L0[i][0],L0[i][1][0]],[L0[j][0],L0[j][1][0]],Math.round(hav([L0[i][1][2],L0[i][1][3]],[L0[j][1][2],L0[j][1][3]]))]);
+const AREA=new Set(['region','people_group','mountain_range','district']);const isPt=p=>!AREA.has(p[1]);
+h+=L0.map(([id,p])=>{const dj=Math.round(hav(JERU,[p[2],p[3]]));return `<div class="bsc"><b style="font-size:18px">📍 <span data-pn="${esc(id)}">${esc(p[0])}</span></b> <small>· ${esc(ty(p[1]))}</small><p style="margin:4px 0">${esc(t.today)} : <b>${esc(p[4]||'?')}</b> <small>(${esc(conf(p[5],t))})</small></p>${isPt(p)&&p[0]!=='Jerusalem'?`<p style="margin:4px 0">${esc(t.fromJ)} : <b>${dj} ${t.km}</b> <small>· ${p[2].toFixed(3)}, ${p[3].toFixed(3)}</small></p>`:''}<button data-s="place" data-a="${esc(id)}">${esc(t.hist)}</button></div>`}).join('');
+const LP=L0.filter(x=>isPt(x[1]));if(LP.length>1){const L0=LP;const pairs=[];for(let i=0;i<L0.length&&pairs.length<15;i++)for(let j=i+1;j<L0.length&&pairs.length<15;j++)pairs.push([[L0[i][0],L0[i][1][0]],[L0[j][0],L0[j][1][0]],Math.round(hav([L0[i][1][2],L0[i][1][3]],[L0[j][1][2],L0[j][1][3]]))]);
   h+=`<h4>${esc(t.dist)}</h4><table>${pairs.map(p=>`<tr><td><span data-pn="${esc(p[0][0])}">${esc(p[0][1])}</span> → <span data-pn="${esc(p[1][0])}">${esc(p[1][1])}</span></td><td>${p[2]} ${t.km}</td></tr>`).join('')}</table>`}
 h+=`<p class="hint">${esc(t.src)}</p>`;
 $('bsR').innerHTML=h;
 svLocNames(L0);
-try{await loadLeaflet();if(!$('bsMap')||SV.mode!=='places')return;const LF=window.L;const m=LF.map('bsMap',{scrollWheelZoom:false});window.__svMap=m;
-  LF.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',{subdomains:'abcd',maxZoom:18,attribution:'© OpenStreetMap © CARTO'}).addTo(m);
-  const pts=L0.map(([id,p])=>{LF.marker([p[2],p[3]]).addTo(m).bindPopup('<b>'+esc(p[0])+'</b><br>'+esc(p[4]||''));return [p[2],p[3]]});
+try{await loadLeaflet();if(!$('bsMap')||SV.mode!=='places')return;const LF=window.L;const m=LF.map('bsMap',{scrollWheelZoom:false});window.__svMap=m;window.__svTips=[];
+  LF.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenStreetMap'}).addTo(m);
+  const nm=id=>((document.querySelector('#bsR [data-pn="'+id+'"]')||{}).textContent||'');const MP=L0.filter(x=>isPt(x[1])).length?L0.filter(x=>isPt(x[1])):L0;const pts=MP.map(([id,p])=>{const mk=LF.marker([p[2],p[3]]).addTo(m).bindPopup('<b>'+esc(nm(id)||p[0])+'</b><br>'+esc(p[4]||''));mk.bindTooltip(esc(nm(id)||p[0]),{permanent:true,direction:'right',offset:[10,-18],className:'svtip'});window.__svTips=(window.__svTips||[]);window.__svTips.push([mk,id]);return [p[2],p[3]]});
   if(!L0.some(x=>x[1][0]==='Jerusalem'))LF.circleMarker(JERU,{radius:6,color:'#7a1f2b'}).addTo(m).bindPopup('Jérusalem / Jerusalem');
   if(pts.length===1)m.setView(pts[0],9);else m.fitBounds(LF.latLngBounds(pts).pad(.25));
 }catch(e){const mm=$('bsMap');if(mm)mm.outerHTML=`<p class="hint">${esc(t.map)} : ${esc(t.err)}</p>`}}
 async function svLocNames(L0){if(!SV||SV.l==='en'||!L0.length)return;const ids=L0.map(x=>x[0]).sort(),key=svKey('pn',SV.l,ids.join(','));let d=svGet(key);
   if(!d){try{d=await aiJ(`Give the usual name of each of these biblical places as written in ${langOf()} Bibles${SV.l==='fr'?' (Louis Segond)':''}. Keep the same keys. Answer ONLY with JSON: {"n":{${L0.map(x=>JSON.stringify(x[1][0])+':"…"').join(',')}}}`);if(!d||!d.n)return;svSet(key,d)}catch(e){return}}
-  if(!SV||SV.mode!=='places')return;for(const [id,p] of L0){const n=d.n&&d.n[p[0]];if(n&&typeof n==='string')document.querySelectorAll('#bsR [data-pn="'+id+'"]').forEach(x=>{x.textContent=n})}}
+  if(!SV||SV.mode!=='places')return;for(const [id,p] of L0){const n=d.n&&d.n[p[0]];if(n&&typeof n==='string'){document.querySelectorAll('#bsR [data-pn="'+id+'"]').forEach(x=>{x.textContent=n});(window.__svTips||[]).forEach(([mk,i])=>{if(i===id)try{mk.setTooltipContent(esc(n))}catch(e){}})}}}
 function svDict(){const t=S$(SV.l);SV.mode='dict0';$('bsB').innerHTML=svHead(t.dtitle)+`<div class="bsr">${dictBox(t)}</div>`;setTimeout(()=>{const q=$('bsQ');if(q)q.focus()},80)}
 $('bs').addEventListener('click',async e=>{if(e.target.id==='bs'){svClose();return}if(!SV)return;
 const w=e.target.closest('[data-w]');if(w&&!e.target.closest('[data-s]')){svAI('dict',w.dataset.w.replace(/^[’'\-]+|[’'\-]+$/g,''));return}
