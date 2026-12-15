@@ -217,6 +217,7 @@ async function speakNext(id){if(id!==run)return;const d=doc();if(!d)return;
 let txt;if(book&&tgt!=='orig'&&smp&&!(book.tr&&book.tr[tgt]&&book.tr[tgt][cur])){$('state').textContent=L[lang].translating}
 waitTr=true;try{txt=await textFor(cur);waitTr=false}catch(e){waitTr=false;if(id!==run)return;$('state').textContent=L[lang].trErr;txt=rawText(cur);await new Promise(r=>setTimeout(r,1500))}
 if(id!==run)return;const P=[d.S[cur][0]+'.',...chunk(txt)];window.__P=P;window.__Pk=(book?book.id+'|'+lang:'c'+lang)+'|'+cur+'|'+tgt;
+if(pi>=P.length&&book&&book.bible&&window.__bibEnd&&window.__bibEnd())return;
 if(pi>=P.length){if(cur<d.S.length-1){cur++;pi=0;save();ui();speakNext(id)}else{playing=false;paused=false;done=true;cur=0;pi=0;save();ui()}return}
 if(pi===0&&cur+1<d.S.length)textFor(cur+1).catch(()=>{});
 ui();
@@ -1205,7 +1206,7 @@ const _dbp=dbPut;dbPut=function(b){if(b&&b.bible){LSs('biblio-bible-pos',{l:b.bl
 let RS=null,scrollMax=0;
 const rsKey=()=>book&&book.bible?book.blang+':'+book.code+':'+(cur+1):null;
 function readEnough(r){if(!r)return false;return r.end||(Date.now()-r.t0)/1000>=Math.max(20,Math.min(90,r.nv*3))||r.maxPi>=Math.max(1,Math.ceil(r.nv*0.5))||r.scroll>=0.85}
-function track(){const k=rsKey();if(!k){return}if(!RS||RS.k!==k){RS={k,l:book.blang,c:book.code,ch:cur+1,nv:(book.pages[cur]&&book.pages[cur].t.split('\n').length)||1,maxPi:0,scroll:0,end:false,t0:Date.now()}}
+function track(){const k=rsKey();if(!k){return}if(RS&&RS.k!==k&&!pending()){const r=RS;RS=null;if(readEnough(r)&&!DONE()[r.k]){startQuiz(r);return}}if(!RS||RS.k!==k){RS={k,l:book.blang,c:book.code,ch:cur+1,nv:(book.pages[cur]&&book.pages[cur].t.split('\n').length)||1,maxPi:0,scroll:0,end:false,t0:Date.now()}}
 if(view==='read'&&(playing||paused))RS.maxPi=Math.max(RS.maxPi,pi);if(done)RS.end=true}
 $('rd').addEventListener('scroll',()=>{if(!RS||rsKey()!==RS.k)return;const r=$('rd');const m=r.scrollHeight-r.clientHeight;if(m>0)RS.scroll=Math.max(RS.scroll,r.scrollTop/m)},{passive:true});
 window.addEventListener('scroll',()=>{if(!RS||rsKey()!==RS.k||view!=='read')return;const m=document.documentElement.scrollHeight-innerHeight;if(m>40)RS.scroll=Math.max(RS.scroll,scrollY/m)},{passive:true});
@@ -1219,6 +1220,13 @@ const _hl6=hl;hl=function(){_hl6();try{track()}catch(e){}};
 const pending=()=>LSg('biblio-quiz-pending',null);
 let QZ=null;
 function startQuiz(r){try{halt()}catch(e){}const p={k:r.k,l:r.l,c:r.c,ch:r.ch,att:0,set:0};LSs('biblio-quiz-pending',p);openQuiz(p)}
+/* fin de lecture du chapitre -> quiz immédiat */
+window.__bibEnd=function(){try{const k=rsKey();if(!k||DONE()[k]||pending())return false;track();if(!RS)return false;RS.end=true;playing=false;paused=false;save();const r=RS;RS=null;startQuiz(r);return true}catch(e){return false}};
+let endT=null;function bottomCheck(){clearTimeout(endT);if(!book||!book.bible||view!=='read'||pending()||!RS)return;const k=rsKey();if(DONE()[k]||RS.k!==k)return;
+  const atEnd=(()=>{const r=$('rd'),m1=r.scrollHeight-r.clientHeight,m2=document.documentElement.scrollHeight-innerHeight;const last=document.querySelector('#rd [data-k]:last-of-type');const lb=last&&last.getBoundingClientRect();return (lb&&lb.bottom<=innerHeight-40&&lb.bottom>0)||(m1>40&&r.scrollTop>=m1-30)||(m2>40&&scrollY>=m2-30)})();
+  if(!atEnd)return;const el=(Date.now()-RS.t0)/1000;if(el<Math.max(15,Math.min(60,RS.nv*2)))return;
+  endT=setTimeout(()=>{if(!RS||rsKey()!==RS.k||pending()||view!=='read'||!$('bs').hidden)return;if(playing&&!paused)return;const r=RS;r.end=true;RS=null;startQuiz(r)},1800)}
+$('rd').addEventListener('scroll',bottomCheck,{passive:true});window.addEventListener('scroll',bottomCheck,{passive:true});
 function nQ(nv){return Math.min(15,Math.max(3,Math.ceil(nv/2)))}
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function prepQ(qs){return qs.map(q=>{const idx=shuffle(q.o.map((_,i)=>i));return{q:q.q,v:q.v,o:idx.map(i=>q.o[i]),a:idx.indexOf(q.a)}})}
