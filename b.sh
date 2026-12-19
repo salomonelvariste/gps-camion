@@ -26,7 +26,7 @@ if [ ! -d public/bible/fr ]; then
   if [ -d ~/efse/public/bible/fr ]; then mkdir -p public/bible && cp -r ~/efse/public/bible/. public/bible/; else python3 mkbible.py; fi
 fi
 python3 -c "
-import json;c=json.load(open('config.json'));p='public/fb.js';s=open(p).read();s=s.replace('__CONFIG__',json.dumps(c));open(p,'w').write(s)"
+import json;c=json.load(open('config.json'));c['authDomain']=c['projectId']+'.web.app';p='public/fb.js';s=open(p).read();s=s.replace('__CONFIG__',json.dumps(c));open(p,'w').write(s)"
 firebase deploy --only hosting,firestore:rules --project $P --non-interactive
 echo ""
 echo "✅ Classe Bonne Nouvelle en ligne : https://$P.web.app"
