@@ -171,7 +171,7 @@ async function smp(prompt){const f=await aiLib();let last;for(const m of MODELS)
 const PV={fr:[['fr_FR-siwis-medium','Siwis (femme)'],['fr_FR-tom-medium','Tom (homme)'],['fr_FR-upmc-medium','UPMC']],en:[['en_US-hfc_female-medium','HFC (woman)'],['en_US-lessac-medium','Lessac'],['en_US-ryan-medium','Ryan (man)']],es:[['es_MX-claude-high','Claude (México)'],['es_ES-davefx-medium','Davefx (España)']]};PV.ht=PV.fr;
 let piperMod=null;const audio=new Audio();audio.preload='auto';const acache=new Map();
 function piperLib(){if(!piperMod)piperMod=import('https://esm.sh/@mintplex-labs/piper-tts-web@1.0.5?deps=onnxruntime-web@1.18.0');return piperMod}
-function synth(vid,text){const k=vid+'|'+text;if(acache.has(k))return acache.get(k);
+function synth(vid,text){text=ttsFix(text);const k=vid+'|'+text;if(acache.has(k))return acache.get(k);
 const p=piperLib().then(m=>m.predict({text,voiceId:vid},pr=>{if(pr&&pr.total&&playing&&!paused&&pr.loaded<pr.total)$('state').textContent=L[lang].dlVoice(Math.round(pr.loaded*100/pr.total))})).then(b=>URL.createObjectURL(b));
 p.catch(()=>acache.delete(k));acache.set(k,p);if(acache.size>8){const [k0,v0]=acache.entries().next().value;acache.delete(k0);v0.then(u=>setTimeout(()=>URL.revokeObjectURL(u),60000)).catch(()=>{})}return p}
 const SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -195,8 +195,45 @@ function rawText(i){return doc().S[i][1]}
 function textFor(i){if(!book||tgt==='orig'||!smp)return Promise.resolve(rawText(i));const b=book,g=tgt;b.tr=b.tr||{};const m=b.tr[g]=b.tr[g]||{};if(m[i])return Promise.resolve(m[i]);const key=b.id+g+i;if(pend[key])return pend[key];
 pend[key]=smp(`Translate the following text into ${TL[g][1]}. It is a page of a book that will be read aloud. Keep the meaning faithful and natural. Output only the translation as plain text: no notes, no title, no quotation marks.\n\n<text>\n${b.pages[i].t}\n</text>`,{modelTier:'quick'}).then(r=>{const x=(r&&r.text||'').trim();if(!x)throw new Error('empty');m[i]=x;dbPut(b);return x}).finally(()=>{delete pend[key]});return pend[key]}
 function words(s){const out=[];let b='';for(const w of s.split(' ')){if((b+' '+w).length>220&&b){out.push(b);b=''}b=b?b+' '+w:w}if(b)out.push(b);return out}
-function chunk(t){const out=[];let b='';for(const s0 of t.match(/[^.;:?!]+[.;:?!]*\s*/g)||[t]){for(const s of s0.length>260?words(s0):[s0]){if((b+s).length>220&&b){out.push(b);b=''}b+=s+(s0.length>260?' ':'')}}if(b.trim())out.push(b);return out}
-function parts(i){const s=doc().S[i];return [s[0]+'.',...chunk(s[1])]}
+/* ---- lecture fluide : phrases entières, pages raccordées, doublons retirés, prononciation ---- */
+const ABBR=new Set('m mm mme mmes mlle mlles dr pr st ste sts etc cf ex p pp v vv vol chap ch art no n° fig av apr env réf tél jr sr mr mrs ms vs st-'.split(' '));
+function sentences(t){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return [];const out=[];let st=0;const re=/([.!?…]+)(["»”’)\]]*)\s+(?=[«"“(\[]?[A-ZÀ-ÖØ-Ý0-9¿¡])/g;let m;
+  while((m=re.exec(t))){const end=m.index+m[1].length+m[2].length;const before=t.slice(st,m.index);const w=(before.match(/([\p{L}°-]+)$/u)||['',''])[1].toLowerCase();
+    if(m[1]==='.'&&(ABBR.has(w)||/^\p{Lu}$/u.test(before.slice(-1))&&w.length===1||/\d$/.test(before)&&/^\d/.test(t.slice(re.lastIndex))))continue;
+    out.push(t.slice(st,end).trim());st=re.lastIndex}
+  if(st<t.length)out.push(t.slice(st).trim());return out.filter(Boolean)}
+function splitLong(x,max){if(x.length<=max)return [x];const out=[];let r=x;
+  while(r.length>max){let cut=-1;for(const sep of [/;\s/g,/:\s/g,/,\s/g,/\s[—–-]\s/g]){let mm,best=-1;sep.lastIndex=0;while((mm=sep.exec(r))){if(mm.index>max*0.45&&mm.index<max)best=mm.index+mm[0].length-1}if(best>0){cut=best;break}}
+    if(cut<0){cut=r.lastIndexOf(' ',max);if(cut<max*0.4)cut=max}out.push(r.slice(0,cut).trim());r=r.slice(cut).trim()}
+  if(r)out.push(r);return out}
+function chunk(t){const out=[];let b='';for(const s0 of sentences(t)){for(const x of splitLong(s0,300)){if(b&&(b+' '+x).length>300){out.push(b);b=''}b=b?b+' '+x:x}}if(b.trim())out.push(b);return out.length?out:[String(t||'')]}
+/* doublons d'un PDF (texte écrit deux fois pour le gras ou par une page scannée) */
+function dedupe(t){let w=String(t||'').split(/\s+/).filter(Boolean);let changed=true,guard=0;
+  while(changed&&guard++<4){changed=false;for(let n=Math.min(60,Math.floor(w.length/2));n>=4;n--){for(let i=0;i+2*n<=w.length;i++){let same=true;for(let k=0;k<n;k++)if(w[i+k]!==w[i+n+k]){same=false;break}if(same){w.splice(i+n,n);changed=true;i--}}}}
+  return w.join(' ')}
+/* en-têtes et pieds de page répétés, numéros de page */
+function stripHF(pages){const T=pages.map(p=>String(p.t||'').replace(/\s+/g,' ').trim());const N=T.length;if(N<4)return T.map(x=>x.replace(/^(page\s*)?\d{1,4}\s+(?=\S)/i,'').replace(/\s+[-–]?\s*\d{1,4}\s*[-–]?$/,''));
+  const freq=(arr)=>{const c={};arr.forEach(x=>{if(x)c[x]=(c[x]||0)+1});return c};const out=T.slice();
+  for(const side of ['head','tail']){for(let k=12;k>=3;k--){const key=x=>{const w=x.replace(/\d+/g,'#').split(' ');return w.length>k+5?(side==='head'?w.slice(0,k):w.slice(-k)).join(' '):''};const c=freq(out.map(key));const top=Object.entries(c).filter(([x,n])=>n>=Math.max(3,N*0.4)).map(e=>e[0]);
+    if(top.length){out.forEach((x,i)=>{const w=x.split(' ');if(top.includes(key(x)))out[i]=(side==='head'?w.slice(k):w.slice(0,-k)).join(' ')});break}}}
+  return out.map(x=>x.replace(/^(page\s*)?\d{1,4}\s+(?=\S)/i,'').replace(/\s+[-–]?\s*\d{1,4}\s*[-–]?$/,''))}
+const ENDS=/[.!?…»"”’)\]:]\s*$/;
+function pdfTexts(pages){const T=stripHF(pages).map(dedupe);const out=T.slice();
+  for(let i=0;i<T.length-1;i++){if(!T[i]||ENDS.test(T[i]))continue;const nx=out[i+1];if(!nx)continue;const m=nx.match(/^(.{0,400}?[.!?…]["»”’)]*)(\s|$)/);
+    if(m){const head=m[1];if(head&&head.length<=400){out[i]=out[i]+' '+head;out[i+1]=nx.slice(head.length).trim()}}}
+  return out}
+/* prononciation française plus juste (texte envoyé à la voix seulement) */
+const RESPELL={"Moab":"Mo-ab","Joab":"Jo-ab","Reaja":"Réaja","Schealthiel":"Chéaltiel","Thabeel":"Tabéél","Ébed":"Ébède","Nethaneel":"Netanéél","Éleasa":"Éléasa","Scheal":"Schéal","Betsaleel":"Betsaléél","Azareel":"Azaréél","Déker":"Dékère","Hésed":"Hésède","Schean":"Schéan","Jizreel":"Jizréél","Jokmeam":"Jokméam","Bealoth":"Béalot","Boaz":"Bo-az","Jéroboam":"Jérobo-am","Roboam":"Robo-am","dos":"dô","vécut":"vécu","Nun":"Noun","Tsoan":"Tso-an","Zéred":"Zérède","Séred":"Sérède","Jahleel":"Jahléél","Béker":"Békère","Jahtseel":"Jahtséél","Jokébed":"Jokébède","Élealé":"Éléalé","Hananeel":"Hananéél","Meschézabeel":"Meschézabéél","Zanoach":"Zano-ach","Mehétabeel":"Mehétabéél","Mahalaleel":"Mahalaléél","Jekabtseel":"Jekabtséél","Tsorea":"Tsoréa","Jéred":"Jérède","semailles":"sémailles","Schinear":"Schinéar","Tsoar":"Tso-ar","Tideal":"Tidéal","Schineab":"Schinéab","Késed":"Késède","Adbeel":"Adbéél","assieds":"assié","Galed":"Galède","Mehéthabeel":"Mehétabéél","Mathred":"Matrède","Job":"Jobe","Jathtseel":"Jattséél","Barakeel":"Barakéél","Assieds":"Assié","Denys":"Dényse","coud":"coude","Guibea":"Guibéa","Joachaz":"Jo-achaz","Joschabeath":"Joschabéat","Schimeath":"Schiméat","Obed":"Obède","Oded":"Odède","Jehalléleel":"Jehalléléél","Joach":"Jo-ach","Beltschatsar":"Beltechatsar","Abed":"Abède","renversons":"renversonse","Tabeel":"Tabéél","mouds":"moudse","Leaphra":"Léaphra","Goath":"Go-at","Hanameel":"Hanaméél","Jerachmeel":"Jerachméél","Arpad":"Arpade","Jibleam":"Jibléam","Joktheel":"Joktéél","Janoach":"Jano-ach","Har":"Hare","Rischeathaïm":"Rischéataïm","Zeeb":"Zééb","Manoach":"Mano-ach","Piream":"Piréam","Jokneam":"Joknéam","Meara":"Méara","Nephthoach":"Nephto-ach","Jabneel":"Jabnéél","Kabtseel":"Kabtséél","Dilean":"Diléan","Jokdeam":"Jokdéam","Jirpeel":"Jirpéél","Thareala":"Taréala","Guibeath":"Guibéat","Mareala":"Maréala","Jideala":"Jidéala","Amead":"Améad","Mischeal":"Mischéal","Beeschthra":"Bééschtra","Becorath":"Bécorat","Achinoam":"Achino-am","versons":"versonse","sied":"siede","Kileab":"Kiléab","Jithream":"Jitréam","Schimea":"Schiméa","Jigueal":"Jiguéal","Mitsear":"Mitséar","Jobed":"Jobède","Seruch":"Seruche","Jared":"Jarède","Éker":"Ékère","Séled":"Sélède","Jorkeam":"Jorkéam","Tsoreathiens":"Tsoréatiens","Thireathiens":"Tiréatiens","Schimeathiens":"Schiméatiens","Nearia":"Néaria","Hélea":"Héléa","Asareel":"Asaréél","Méred":"Mérède","Thoken":"Tokene","Jaroach":"Jaro-ach","Thoach":"To-ach","Bileam":"Biléam","Joasch":"Jo-asch","Béred":"Bérède","Éleada":"Éléada","Élead":"Éléad","Achoach":"Acho-ach","Mischeam":"Mischéam","Jiphdeja":"Jiphdéja","Zéker":"Zékère","Binea":"Binéa","Schearia":"Schéaria","Schimeam":"Schiméam","Jaschobeam":"Jaschobéam","Héled":"Hélède","Bealia":"Béalia","Cun":"Cune","Jekameam":"Jekaméam","Jeschébeab":"Jeschébéab","assied":"assié","Barthélemy":"Bartélémi","Eve":"Ève","Booz":"Boze","Zebadja":"Zébadia","Jedidja":"Jédidia","luth":"lute","luths":"lutes","bath":"bate","baths":"bates","Ruth":"Rute","Esther":"Estère","Goliath":"Goliate","Nazareth":"Nazarète","Golgotha":"Golgota","Gethsémané":"Guétsémané","Élisabeth":"Élisabète","Elisabeth":"Élisabète","Seth":"Sète","Thummim":"Toummim","léviathan":"léviatan","améthyste":"amétiste","fils":"fisse","Fils":"Fisse"};
+function ttsFix(x){x=String(x||'');const l=(typeof vlang==='function'?vlang():lang)||'fr';if(!/^(fr|ht)/.test(l))return x;
+  x=x.replace(/[’ʼ‘]/g,"'").replace(/\u00a0/g,' ');
+  x=x.replace(/(\d+)\s*:\s*(\d+)(?:\s*[-–]\s*(\d+))?/g,(m,a,b,c)=>a+(c?', versets '+b+' à '+c:', verset '+b));
+  x=x.replace(/(^|[\s(«"“])([123])\s+(?=\p{Lu}\p{Ll}+)/gu,(m,p,n)=>p+['','Premier ','Deuxième ','Troisième '][+n]);
+  x=x.replace(/Jésus-Christ/g,'Jésus-Cri');
+  x=x.replace(/\p{L}+/gu,w=>RESPELL[w]||w);
+  x=x.replace(/th/g,'t').replace(/Th/g,'T').replace(/TH/g,'T');
+  return x}
+window.__ttsFix=ttsFix;window.__chunk=chunk;window.__pdfTexts=pdfTexts;window.__dedupe=dedupe;
+function parts(i){const s=doc().S[i];return [(book&&book.kind==='pdf'&&s[0]===L[lang].page+' '+(book.pages[i]||{}).n)?'':s[0]+'.',...chunk(s[1])]}
 /* ---- affichage ---- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function list(){const d=doc();$('list').innerHTML=d?d.S.map((s,i)=>`<button data-i="${i}" class="${i===cur?'cur':''}" aria-current="${i===cur}"><span class="n">${i+(tab==='charte'?0:1)}</span><span>${esc(s[0])}</span></button>`).join(''):''}
@@ -216,9 +253,10 @@ const PLAY='<path d="M8 5v14l11-7z"/>',PAUSE='<path d="M6 5h4v14H6zM14 5h4v14h-4
 async function speakNext(id){if(id!==run)return;const d=doc();if(!d)return;
 let txt;if(book&&tgt!=='orig'&&smp&&!(book.tr&&book.tr[tgt]&&book.tr[tgt][cur])){$('state').textContent=L[lang].translating}
 waitTr=true;try{txt=await textFor(cur);waitTr=false}catch(e){waitTr=false;if(id!==run)return;$('state').textContent=L[lang].trErr;txt=rawText(cur);await new Promise(r=>setTimeout(r,1500))}
-if(id!==run)return;const P=[d.S[cur][0]+'.',...chunk(txt)];window.__P=P;window.__Pk=(book?book.id+'|'+lang:'c'+lang)+'|'+cur+'|'+tgt;
+if(id!==run)return;const P=[(book&&book.kind==='pdf'&&d.S[cur][0]===L[lang].page+' '+(book.pages[cur]||{}).n)?'':d.S[cur][0]+'.',...chunk(txt)];window.__P=P;window.__Pk=(book?book.id+'|'+lang:'c'+lang)+'|'+cur+'|'+tgt;
 if(pi>=P.length&&book&&book.bible&&window.__bibEnd&&window.__bibEnd())return;
 if(pi>=P.length){if(cur<d.S.length-1){cur++;pi=0;save();ui();speakNext(id)}else{playing=false;paused=false;done=true;cur=0;pi=0;save();ui()}return}
+if(!String(P[pi]||'').trim()){pi++;save();speakNext(id);return}
 if(pi===0&&cur+1<d.S.length)textFor(cur+1).catch(()=>{});
 ui();
 if(usePiper()){const vid=vsel().slice(6),k=vid+'|'+P[pi];speakingC=true;if(!acache.has(k))$('state').textContent=L[lang].prep;
@@ -226,7 +264,7 @@ try{const url=await synth(vid,P[pi]);if(id!==run){speakingC=false;return}if(pi+1
 audio.src=url;audio.playbackRate=rate;await audio.play();await new Promise((res,rej)=>{audio.onended=res;audio.onerror=rej;audio.onpause=()=>{if(id!==run)res()}});
 speakingC=false;if(id!==run)return;pi++;save();ui();speakNext(id)}catch(e){speakingC=false;if(id!==run)return;if(e&&e.name==='NotAllowedError'){paused=true;ui();return}piperBad=true;fillVoices();speakNext(id)}return}
 if(!syn){$('state').textContent=L[lang].nospeech;playing=false;return}
-const u=new SpeechSynthesisUtterance(P[pi]);const v=pickVoice();u.lang=v?v.lang:(vlang()==='ht'?'fr-FR':vlang());if(v)u.voice=v;u.rate=rate;
+const u=new SpeechSynthesisUtterance(ttsFix(P[pi]));const v=pickVoice();u.lang=v?v.lang:(vlang()==='ht'?'fr-FR':vlang());if(v)u.voice=v;u.rate=rate;
 u.onend=()=>{if(id!==run)return;pi++;save();ui();speakNext(id)};
 u.onerror=e=>{if(id!==run||e.error==='interrupted'||e.error==='canceled')return;pi++;speakNext(id)};
 syn.speak(u)}
@@ -251,7 +289,7 @@ function clean(t){return t.replace(/(\p{L})-\s*\n\s*(\p{L})/gu,'$1$2').replace(/
 function splitText(t){const out=[];let b='',n=1;for(const p of t.split(/\n\s*\n/)){const q=p.replace(/\s+/g,' ').trim();if(!q)continue;if(b&&(b+q).length>1500){out.push({n:n++,t:b});b=''}b+=(b?' ':'')+q}if(b)out.push({n:n++,t:b});
 return out.flatMap(x=>x.t.length>3000?words(x.t).reduce((a,w)=>{const l=a[a.length-1];if(l&&l.length<1500)a[a.length-1]=l+' '+w;else a.push(w);return a},[]).map(t=>({t})):[x]).map((x,i)=>({n:i+1,t:x.t}))}
 async function readPdf(file){const lib=await pdfLib();const t=L[lang];const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;const pages=[];
-for(let i=1;i<=pdf.numPages;i++){stat(t.loading(i,pdf.numPages));const p=await pdf.getPage(i);const c=await p.getTextContent();let s='';for(const it of c.items)s+=(it.str||'')+(it.hasEOL?'\n':' ');s=clean(s);
+for(let i=1;i<=pdf.numPages;i++){stat(t.loading(i,pdf.numPages));const p=await pdf.getPage(i);const c=await p.getTextContent();let s='';const seen=[];for(const it of c.items){const x=it.transform?it.transform[4]:0,y=it.transform?it.transform[5]:0,str=it.str||'';if(str.trim()&&seen.some(o=>o.s===str&&Math.abs(o.x-x)<4&&Math.abs(o.y-y)<4))continue;if(str.trim()){seen.push({s:str,x,y});if(seen.length>60)seen.shift()}s+=str+(it.hasEOL?'\n':' ')}s=clean(s);
 if(s.length<20){stat(t.ocrPage(i,pdf.numPages));const vp=p.getViewport({scale:2});const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await p.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;s=await ocr(cv)}
 if(s)pages.push({n:i,t:s})}
 return pages}
@@ -305,7 +343,7 @@ const prompt='You are a kind reading assistant. Answer the reader\'s question ab
 try{const r=await smp(prompt);const a=(r&&r.text||'').trim();$('qaA').textContent=a||t.err;if(a){qhist.push({q,a});$('qaS').hidden=false;if(autoSay)sayAnswer()}}catch(e){$('qaA').textContent=t.err}qbusy=false}
 async function sayAnswer(){const a=$('qaA').textContent;if(!a)return;halt();ui();const id=++run;
 for(const p of chunk(a)){if(id!==run)return;if(usePiper()){try{const url=await synth(vsel().slice(6),p);if(id!==run)return;audio.src=url;audio.playbackRate=rate;await audio.play();await new Promise(res=>{audio.onended=res;audio.onerror=res;audio.onpause=()=>{if(id!==run)res()}})}catch(e){return}}
-else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(p);const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}}
+else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(ttsFix(p));const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}}
 $('qaB').addEventListener('click',()=>{unlock();ask(false)});
 $('qaS').addEventListener('click',()=>{unlock();sayAnswer()});
 $('qaQ').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();unlock();ask(false)}});
@@ -390,7 +428,7 @@ $('spDef').addEventListener('click',async()=>{if(!selTxt||dbusy)return;unlock();
 $('spAddD').addEventListener('click',()=>{if(!defTxt)return;addNote(selTxt,defTxt);hidePop();window.getSelection().removeAllRanges()});
 $('spSay').addEventListener('click',async()=>{const a=defTxt;if(!a)return;halt();ui();const id=++run;
 for(const p of chunk(a)){if(id!==run)return;if(usePiper()){try{const url=await synth(vsel().slice(6),p);if(id!==run)return;audio.src=url;audio.playbackRate=rate;await audio.play();await new Promise(res=>{audio.onended=res;audio.onerror=res;audio.onpause=()=>{if(id!==run)res()}})}catch(e){return}}
-else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(p);const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}});
+else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(ttsFix(p));const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}});
 let nLast='';
 const _ui1=ui;ui=function(){_ui1();try{const s=lang+'|'+(dk()||'libre');if(s!==nLast){nLast=s;nbTexts();nbList()}}catch(e){}};
 ui();
@@ -622,7 +660,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(b)
 /* ---- dire un texte à voix haute ---- */
 async function sayTxt(a){if(!a)return;unlock();halt();ui();const id=++run;
 for(const p of chunk(a)){if(id!==run)return;if(usePiper()){try{const url=await synth(vsel().slice(6),p);if(id!==run)return;audio.src=url;audio.playbackRate=rate;await audio.play();await new Promise(res=>{audio.onended=res;audio.onerror=res;audio.onpause=()=>{if(id!==run)res()}})}catch(e){return}}
-else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(p);const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}}
+else if(syn){await new Promise(res=>{const u=new SpeechSynthesisUtterance(ttsFix(p));const v=pickVoice();u.lang=v?v.lang:'fr-FR';if(v)u.voice=v;u.rate=rate;u.onend=res;u.onerror=res;syn.speak(u)})}else return}}
 /* ---- plan de lecture ---- */
 const dkey=dt=>dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(dt.getDate()).padStart(2,'0');
 let PL=Object.assign({min:15,days:[1,2,3,4,5,6,0],time:'19:00',log:{},set:false,notif:false,last:''},LSget('biblio-plan',{}));
@@ -892,7 +930,7 @@ if(LSget('biblio-owner',0)){const c=LSget('biblio-charte-cache',null);if(c)apply
 async function loadCh(){const F=await fsLib();const s=await F.getDoc(F.doc(fdb,'owner','charte'));if(s.exists()){const j=s.data().json,c=JSON.parse(j);LSset('biblio-charte-cache',c);applyCh(c);try{const o=await F.getDoc(F.doc(fdb,'owner','charte_origin'));if(!o.exists())await F.setDoc(F.doc(fdb,'owner','charte_origin'),{json:j,updated:Date.now()})}catch(e){}}}
 const _doc0=doc;doc=function(){if(tab==='charte'&&!hasCh())return null;return _doc0()};
 const bkPages=b=>(b.langs&&(b.langs[lang]||b.langs.fr||Object.values(b.langs)[0]))||b.pages;
-mkS=function(){bookS=book?bkPages(book).map(p=>[p.h||((book.kind==='pdf'?L[lang].page:L[lang].part)+' '+p.n),p.t]):null};
+mkS=function(){if(!book){bookS=null;return}const pg=bkPages(book);const tx=book.kind==='pdf'?pdfTexts(pg):pg.map(p=>dedupe(p.t));bookS=pg.map((p,i)=>[p.h||((book.kind==='pdf'?L[lang].page:L[lang].part)+' '+p.n),tx[i]||p.t])};
 const _rl3=renderLib;renderLib=function(){_rl3();if(!hasCh()){const g=$('lib').querySelector('.cv.gold');if(g)g.remove()}$('lib').querySelectorAll('.cv').forEach(cv=>{const b=cv.querySelector('[data-go]');const bk=b&&books.find(x=>x.id===b.dataset.go);if(bk&&bk.from&&!cv.querySelector('.cvf')){b.querySelector('.cvm').insertAdjacentHTML('beforebegin',`<span class="cvf">↘ ${esc(bk.from)}</span>`)}})};
 const _hm3=homeUI;homeUI=function(){_hm3();if(!hasCh()){const t=$('v-home').querySelector('[data-id=charte]');if(t)t.remove()}};
 /* ---- styles ---- */
